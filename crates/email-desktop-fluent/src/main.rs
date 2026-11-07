@@ -2,6 +2,7 @@ mod account_actions;
 mod account_setup;
 mod advanced_search;
 mod app;
+mod attachment_transfer;
 mod attachments;
 mod auth_modal;
 mod bootstrap;
@@ -38,6 +39,7 @@ use advanced_search::*;
 #[allow(unused_imports)]
 use app::*;
 #[allow(unused_imports)]
+use attachment_transfer::*;
 use attachments::*;
 #[allow(unused_imports)]
 use auth_modal::*;

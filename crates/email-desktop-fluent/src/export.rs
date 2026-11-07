@@ -128,7 +128,7 @@ const MAX_STEM_BYTES: usize = 200;
 
 /// Prefix `_` to a stem Windows treats as a device name (`CON`, `NUL`,
 /// `COM1`..), compared case-insensitively and ignoring trailing dots/spaces.
-fn avoid_reserved_name(stem: String) -> String {
+pub(crate) fn avoid_reserved_name(stem: String) -> String {
     let base = stem.trim_end_matches(['.', ' ']).to_ascii_uppercase();
     let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || ["COM", "LPT"].iter().any(|p| {
