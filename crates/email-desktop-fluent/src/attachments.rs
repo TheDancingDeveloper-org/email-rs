@@ -26,6 +26,9 @@ pub(crate) struct AttachmentPreview {
 pub(crate) struct SavedAttachment {
     pub(crate) path: PathBuf,
     pub(crate) filename: String,
+    /// Handed to the system viewer. Only verified PDFs are; every other type
+    /// is saved and left for the user to open on purpose.
+    pub(crate) opened: bool,
 }
 
 pub(crate) fn start_attachment_open(
@@ -82,11 +85,13 @@ pub(crate) fn start_attachment_preview(
         return;
     }
     let message_id = message_id.to_string();
+    let transfer = AttachmentTransfer::new(&message_id, &attachment.id);
     let Some(base_url) = state_entity.update(app_cx, |state, cx| {
         if state.attachment_busy || state.selected_message.as_deref() != Some(message_id.as_str()) {
             return None;
         }
         state.attachment_busy = true;
+        state.attachment_transfer = Some(transfer.clone());
         state.attachment_notice = Some(format!("Loading preview of {}...", attachment.filename));
         state.attachment_error = None;
         cx.notify();
@@ -97,10 +102,18 @@ pub(crate) fn start_attachment_preview(
 
     let task_message_id = message_id.clone();
     let task_attachment = attachment.clone();
+    let task_transfer = transfer.clone();
     let task = app_cx.background_executor().spawn(async move {
-        let directory = attachment_open_dir(&task_message_id, &task_attachment.id);
-        save_preview_to_dir(base_url, &task_message_id, &task_attachment, directory)
+        let directory = new_private_open_dir()?;
+        save_preview_to_dir(
+            base_url,
+            &task_message_id,
+            &task_attachment,
+            directory,
+            &task_transfer,
+        )
     });
+    spawn_progress_ticker(state_entity, &transfer, app_cx);
     let state_entity = state_entity.clone();
     app_cx
         .spawn(move |async_cx: &mut gpui::AsyncApp| {
@@ -125,9 +138,17 @@ pub(crate) fn finish_preview(
     result: Result<SavedAttachment>,
 ) {
     state.attachment_busy = false;
+    state.attachment_transfer = None;
     if state.selected_message.as_deref() != Some(message_id) {
         state.attachment_notice = None;
         return;
+    }
+    if let Err(err) = &result {
+        if is_cancelled(err) {
+            state.attachment_notice = Some("Preview cancelled".to_string());
+            state.attachment_error = None;
+            return;
+        }
     }
     match result {
         Ok(saved) => {
@@ -184,11 +205,13 @@ pub(crate) fn start_attachment_action(
     app_cx: &mut App,
 ) {
     let message_id = message_id.to_string();
+    let transfer = AttachmentTransfer::new(&message_id, &attachment.id);
     let Some(base_url) = state_entity.update(app_cx, |state, cx| {
         if state.attachment_busy || state.selected_message.as_deref() != Some(message_id.as_str()) {
             return None;
         }
         state.attachment_busy = true;
+        state.attachment_transfer = Some(transfer.clone());
         state.attachment_notice = Some(match action {
             AttachmentAction::Open => format!("Opening {}...", attachment.filename),
             AttachmentAction::Download => format!("Saving {}...", attachment.filename),
@@ -203,9 +226,17 @@ pub(crate) fn start_attachment_action(
 
     let task_message_id = message_id.clone();
     let task_attachment = attachment.clone();
+    let task_transfer = transfer.clone();
     let task = app_cx.background_executor().spawn(async move {
-        run_attachment_action(base_url, task_message_id, task_attachment, action)
+        run_attachment_action(
+            base_url,
+            task_message_id,
+            task_attachment,
+            action,
+            &task_transfer,
+        )
     });
+    spawn_progress_ticker(state_entity, &transfer, app_cx);
     let state_entity = state_entity.clone();
     app_cx
         .spawn(move |async_cx: &mut gpui::AsyncApp| {
@@ -230,19 +261,32 @@ pub(crate) fn finish_action(
     result: Result<SavedAttachment>,
 ) {
     state.attachment_busy = false;
+    state.attachment_transfer = None;
     if state.selected_message.as_deref() != Some(message_id) {
         state.attachment_notice = None;
         return;
+    }
+    if let Err(err) = &result {
+        if is_cancelled(err) {
+            state.attachment_notice = Some("Download cancelled".to_string());
+            state.attachment_error = None;
+            return;
+        }
     }
     match result {
         Ok(saved) => {
             state.attachment_error = None;
             state.last_error = None;
-            state.attachment_notice = Some(match action {
-                AttachmentAction::Open => {
+            state.attachment_notice = Some(match (action, saved.opened) {
+                (AttachmentAction::Open, true) => {
                     format!("Opened {} from {}", saved.filename, saved.path.display())
                 }
-                AttachmentAction::Download => {
+                (AttachmentAction::Open, false) => format!(
+                    "Saved {} to {}. Only PDFs open automatically; open it yourself if you trust it.",
+                    saved.filename,
+                    saved.path.display()
+                ),
+                (AttachmentAction::Download, _) => {
                     format!("Saved {} to {}", saved.filename, saved.path.display())
                 }
             });
@@ -263,21 +307,131 @@ pub(crate) fn finish_action(
     }
 }
 
+/// Redraw on a timer while `transfer` is the live one, so the progress bar
+/// follows the worker thread's atomics.
+fn spawn_progress_ticker(
+    state_entity: &Entity<NativeAppState>,
+    transfer: &AttachmentTransfer,
+    app_cx: &mut App,
+) {
+    let state_entity = state_entity.clone();
+    let transfer = transfer.clone();
+    app_cx
+        .spawn(move |async_cx: &mut gpui::AsyncApp| {
+            let mut async_cx = async_cx.clone();
+            async move {
+                loop {
+                    async_cx
+                        .background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    let live = state_entity.update(&mut async_cx, |state, cx| {
+                        let live = state
+                            .attachment_transfer
+                            .as_ref()
+                            .is_some_and(|current| current.same_transfer(&transfer));
+                        if live {
+                            cx.notify();
+                        }
+                        live
+                    });
+                    if !live {
+                        break;
+                    }
+                }
+            }
+        })
+        .detach();
+}
+
+/// Ask the running transfer to stop; the worker notices between chunks.
+pub(crate) fn cancel_attachment_transfer(state_entity: &Entity<NativeAppState>, app_cx: &mut App) {
+    state_entity.update(app_cx, |state, cx| {
+        if let Some(transfer) = &state.attachment_transfer {
+            transfer.request_cancel();
+            cx.notify();
+        }
+    });
+}
+
+fn is_cancelled(err: &anyhow::Error) -> bool {
+    matches!(
+        err.downcast_ref::<email_client::EmailClientError>(),
+        Some(email_client::EmailClientError::Cancelled)
+    )
+}
+
 pub(crate) fn run_attachment_action(
     base_url: String,
     message_id: String,
     attachment: MessageAttachment,
     action: AttachmentAction,
+    transfer: &AttachmentTransfer,
 ) -> Result<SavedAttachment> {
     let directory = match action {
-        AttachmentAction::Open => attachment_open_dir(&message_id, &attachment.id),
+        AttachmentAction::Open => new_private_open_dir()?,
         AttachmentAction::Download => attachment_download_dir(),
     };
-    let saved = save_attachment_to_dir(base_url, &message_id, &attachment, directory)?;
-    if action == AttachmentAction::Open {
+    let mut saved =
+        save_attachment_to_dir(base_url, &message_id, &attachment, directory, transfer)?;
+    if action == AttachmentAction::Open && opens_in_system_viewer(&attachment, &saved.path) {
         open_path_with_system(&saved.path)?;
+        saved.opened = true;
     }
     Ok(saved)
+}
+
+fn is_pdf_declared(attachment: &MessageAttachment) -> bool {
+    attachment
+        .content_type
+        .eq_ignore_ascii_case("application/pdf")
+        || attachment.filename.to_ascii_lowercase().ends_with(".pdf")
+}
+
+/// Only a PDF, by declared type and by its `%PDF-` signature, goes to the
+/// system opener. Anything else is never launched on the sender's say-so.
+pub(crate) fn opens_in_system_viewer(attachment: &MessageAttachment, path: &Path) -> bool {
+    use std::io::Read as _;
+    if !is_pdf_declared(attachment) {
+        return false;
+    }
+    let mut head = [0u8; 5];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .is_ok()
+        && &head == b"%PDF-"
+}
+
+/// A fresh owner-only directory for a file handed to a viewer. The name is
+/// random, so another local user cannot pre-create or predict it.
+pub(crate) fn new_private_open_dir() -> Result<PathBuf> {
+    let dir = tempfile::Builder::new()
+        .prefix("email-rs-attachment-")
+        .tempdir()
+        .context("create private attachment directory")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+            .context("secure private attachment directory")?;
+    }
+    // The caller owns cleanup of the kept directory (the OS temp dir sweeps it).
+    Ok(dir.keep())
+}
+
+/// File name for a viewed attachment: sanitised, and `.pdf` when the type is
+/// a PDF whose name lacks the extension, so the viewer association applies.
+pub(crate) fn viewer_filename(attachment: &MessageAttachment) -> String {
+    let name = safe_attachment_filename(&attachment.filename);
+    if attachment
+        .content_type
+        .eq_ignore_ascii_case("application/pdf")
+        && !name.to_ascii_lowercase().ends_with(".pdf")
+    {
+        format!("{name}.pdf")
+    } else {
+        name
+    }
 }
 
 pub(crate) fn save_attachment_to_dir(
@@ -285,6 +439,7 @@ pub(crate) fn save_attachment_to_dir(
     message_id: &str,
     attachment: &MessageAttachment,
     directory: PathBuf,
+    transfer: &AttachmentTransfer,
 ) -> Result<SavedAttachment> {
     std::fs::create_dir_all(&directory)
         .with_context(|| format!("create {}", directory.display()))?;
@@ -294,11 +449,15 @@ pub(crate) fn save_attachment_to_dir(
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
             .with_context(|| format!("secure {}", directory.display()))?;
     }
-    let filename = safe_attachment_filename(&attachment.filename);
+    let filename = viewer_filename(attachment);
+    let bytes = download_attachment_bytes(base_url, message_id, &attachment.id, transfer)?;
     let path = unique_attachment_path(&directory, &filename);
-    let bytes = download_attachment_bytes(base_url, message_id, &attachment.id)?;
     write_private_attachment(&path, &bytes)?;
-    Ok(SavedAttachment { path, filename })
+    Ok(SavedAttachment {
+        path,
+        filename,
+        opened: false,
+    })
 }
 
 /// Download an image for the lightbox and write it only if the bytes really
@@ -308,8 +467,9 @@ pub(crate) fn save_preview_to_dir(
     message_id: &str,
     attachment: &MessageAttachment,
     directory: PathBuf,
+    transfer: &AttachmentTransfer,
 ) -> Result<SavedAttachment> {
-    let bytes = download_attachment_bytes(base_url, message_id, &attachment.id)?;
+    let bytes = download_attachment_bytes(base_url, message_id, &attachment.id, transfer)?;
     validate_preview_bytes(&bytes)?;
     std::fs::create_dir_all(&directory)
         .with_context(|| format!("create {}", directory.display()))?;
@@ -322,7 +482,11 @@ pub(crate) fn save_preview_to_dir(
     let filename = safe_attachment_filename(&attachment.filename);
     let path = unique_attachment_path(&directory, &filename);
     write_private_attachment(&path, &bytes)?;
-    Ok(SavedAttachment { path, filename })
+    Ok(SavedAttachment {
+        path,
+        filename,
+        opened: false,
+    })
 }
 
 /// Check downloaded bytes, ignoring the sender's declared metadata: actual
@@ -445,6 +609,7 @@ pub(crate) fn download_attachment_bytes(
     base_url: String,
     message_id: &str,
     attachment_id: &str,
+    transfer: &AttachmentTransfer,
 ) -> Result<Vec<u8>> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -452,17 +617,15 @@ pub(crate) fn download_attachment_bytes(
     rt.block_on(async move {
         let client = EmailClient::new(&base_url)?;
         client
-            .download_attachment(message_id, attachment_id)
+            .download_attachment_tracked(
+                message_id,
+                attachment_id,
+                transfer.cancel_flag(),
+                |received, total| transfer.record(received, total),
+            )
             .await
             .with_context(|| format!("download attachment {attachment_id}"))
     })
-}
-
-pub(crate) fn attachment_open_dir(message_id: &str, attachment_id: &str) -> PathBuf {
-    std::env::temp_dir()
-        .join("email-rs-attachments")
-        .join(safe_attachment_filename(message_id))
-        .join(safe_attachment_filename(attachment_id))
 }
 
 pub(crate) fn attachment_download_dir() -> PathBuf {
@@ -516,9 +679,17 @@ pub(crate) fn safe_attachment_filename(filename: &str) -> String {
         .collect::<String>();
     let safe = safe.trim_matches(|ch| ch == '.' || ch == ' ').trim();
     if safe.is_empty() {
-        "attachment".to_string()
-    } else {
-        safe.to_string()
+        return "attachment".to_string();
+    }
+    // Windows treats `CON.txt` like `CON`: guard the stem, keep the extension.
+    match safe.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => {
+            format!(
+                "{}.{extension}",
+                crate::export::avoid_reserved_name(stem.to_string())
+            )
+        }
+        _ => crate::export::avoid_reserved_name(safe.to_string()),
     }
 }
 
@@ -638,6 +809,7 @@ mod preview_tests {
         let saved = SavedAttachment {
             path: PathBuf::from("/tmp/x.png"),
             filename: "x.png".into(),
+            opened: false,
         };
         finish_preview(&mut state, "m1", "a1", Ok(saved.clone()));
         assert!(!state.attachment_busy);
@@ -647,5 +819,129 @@ mod preview_tests {
         finish_action(&mut state, "m1", AttachmentAction::Download, Ok(saved));
         assert!(!state.attachment_busy);
         assert!(state.attachment_notice.is_none());
+    }
+
+    fn named(filename: &str, content_type: &str) -> MessageAttachment {
+        MessageAttachment {
+            filename: filename.into(),
+            ..attachment(content_type, 10)
+        }
+    }
+
+    #[test]
+    fn viewer_filename_is_sanitised_and_avoids_reserved_names() {
+        assert_eq!(
+            viewer_filename(&named("../a/b.pdf", "application/pdf")),
+            "_a_b.pdf"
+        );
+        assert_eq!(
+            viewer_filename(&named("CON.pdf", "application/pdf")),
+            "_CON.pdf"
+        );
+        assert_eq!(viewer_filename(&named("nul", "text/plain")), "_nul");
+        assert_eq!(
+            viewer_filename(&named("com1.txt", "text/plain")),
+            "_com1.txt"
+        );
+        assert_eq!(
+            viewer_filename(&named("console.txt", "text/plain")),
+            "console.txt"
+        );
+        assert_eq!(
+            viewer_filename(&named("invoice", "application/pdf")),
+            "invoice.pdf"
+        );
+        assert_eq!(
+            viewer_filename(&named("", "application/pdf")),
+            "attachment.pdf"
+        );
+    }
+
+    #[test]
+    fn only_a_real_pdf_goes_to_the_system_viewer() {
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("a.pdf");
+        std::fs::write(&pdf, b"%PDF-1.7\n...").unwrap();
+        let fake = dir.path().join("b.pdf");
+        std::fs::write(&fake, b"MZ\x90\x00").unwrap();
+        let exe = dir.path().join("c.exe");
+        std::fs::write(&exe, b"%PDF-1.7").unwrap();
+        assert!(opens_in_system_viewer(
+            &named("a.pdf", "application/pdf"),
+            &pdf
+        ));
+        assert!(opens_in_system_viewer(&named("a", "APPLICATION/PDF"), &pdf));
+        assert!(!opens_in_system_viewer(
+            &named("b.pdf", "application/pdf"),
+            &fake
+        ));
+        assert!(!opens_in_system_viewer(
+            &named("c.exe", "application/x-msdownload"),
+            &exe
+        ));
+        assert!(!opens_in_system_viewer(&named("a.html", "text/html"), &pdf));
+        assert!(!opens_in_system_viewer(
+            &named("a.pdf", "application/pdf"),
+            &dir.path().join("missing")
+        ));
+    }
+
+    #[test]
+    fn open_dir_is_private_unique_and_files_are_owner_only() {
+        let first = new_private_open_dir().unwrap();
+        let second = new_private_open_dir().unwrap();
+        assert_ne!(first, second);
+        assert!(first.starts_with(std::env::temp_dir()));
+        let path = unique_attachment_path(&first, "a.pdf");
+        write_private_attachment(&path, b"%PDF-").unwrap();
+        assert!(
+            write_private_attachment(&path, b"x").is_err(),
+            "must not overwrite"
+        );
+        assert_eq!(
+            unique_attachment_path(&first, "a.pdf"),
+            first.join("a (1).pdf")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&first), 0o700);
+            assert_eq!(mode(&path), 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&first);
+        let _ = std::fs::remove_dir_all(&second);
+    }
+
+    #[test]
+    fn cancelled_transfer_is_a_notice_not_an_error() {
+        let mut state = NativeAppState {
+            selected_message: Some("m1".into()),
+            attachment_busy: true,
+            attachment_transfer: Some(AttachmentTransfer::new("m1", "a1")),
+            ..NativeAppState::default()
+        };
+        let cancelled = anyhow::Error::new(email_client::EmailClientError::Cancelled)
+            .context("download attachment a1");
+        finish_action(&mut state, "m1", AttachmentAction::Download, Err(cancelled));
+        assert!(!state.attachment_busy);
+        assert!(state.attachment_transfer.is_none());
+        assert!(state.attachment_error.is_none());
+        assert!(state.last_error.is_none());
+        assert_eq!(
+            state.attachment_notice.as_deref(),
+            Some("Download cancelled")
+        );
+
+        state.attachment_busy = true;
+        state.attachment_transfer = Some(AttachmentTransfer::new("m1", "a1"));
+        finish_action(
+            &mut state,
+            "m1",
+            AttachmentAction::Download,
+            Err(anyhow!("boom")),
+        );
+        assert!(state.attachment_transfer.is_none());
+        assert!(state.attachment_error.is_some());
     }
 }

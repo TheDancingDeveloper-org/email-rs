@@ -93,6 +93,8 @@ pub enum EmailClientError {
     Api { status: StatusCode, message: String },
     #[error("invalid sync event: {0}")]
     SyncEvent(#[from] serde_json::Error),
+    #[error("transfer cancelled")]
+    Cancelled,
 }
 
 /// Credential owned by one client. A wasm host must pass this instead of
@@ -475,6 +477,48 @@ impl EmailClient {
             "messages/{message_id}/attachments/{attachment_id}"
         ))
         .await
+    }
+
+    /// Download an attachment chunk by chunk. `on_progress(received, total)`
+    /// runs after every chunk (`total` comes from `Content-Length`, when
+    /// sent); `cancel` is checked between chunks and ends the transfer with
+    /// [`EmailClientError::Cancelled`].
+    pub async fn download_attachment_tracked(
+        &self,
+        message_id: &str,
+        attachment_id: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+        mut on_progress: impl FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>> {
+        use std::sync::atomic::Ordering;
+        let mut response = self
+            .authorized(self.http.get(self.endpoint_url(&format!(
+                "messages/{message_id}/attachments/{attachment_id}"
+            ))))
+            .send()
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.bytes().await?;
+            return Err(api_error(status, body));
+        }
+        let total = response.content_length();
+        let mut out = Vec::with_capacity(total.unwrap_or(0).min(64 * 1024 * 1024) as usize);
+        on_progress(0, total);
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(EmailClientError::Cancelled);
+            }
+            let Some(chunk) = response.chunk().await? else {
+                break;
+            };
+            out.extend_from_slice(&chunk);
+            on_progress(out.len() as u64, total);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(EmailClientError::Cancelled);
+        }
+        Ok(out)
     }
 
     pub async fn patch_message(

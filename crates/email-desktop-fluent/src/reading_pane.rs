@@ -703,6 +703,20 @@ pub(crate) fn reading_attachment_row(
     let previewable = attachment_is_previewable(attachment);
     let open_message_id = message_id.to_string();
     let download_message_id = message_id.to_string();
+    let phase = state_entity
+        .read(cx)
+        .attachment_transfer
+        .as_ref()
+        .filter(|t| t.message_id == message_id && t.attachment_id == attachment.id)
+        .map(AttachmentTransfer::phase);
+    let progress_label = phase
+        .as_ref()
+        .map(|phase| phase.label(attachment_size_label));
+    let progress_fraction = phase.as_ref().and_then(TransferPhase::fraction);
+    let cancelling = phase == Some(TransferPhase::Cancelling);
+    let cancel_id = SharedString::from(format!("reading-attachment-cancel-{}", attachment.id));
+    let progress_bar_color = colors.on_subtle;
+    let progress_track_color = colors.stroke_neutral_subtle;
 
     div()
         .id(SharedString::from(format!(
@@ -746,8 +760,52 @@ pub(crate) fn reading_attachment_row(
                         .text_size(px(typography.caption.size))
                         .text_color(colors.on_subtle)
                         .child(meta),
-                ),
+                )
+                .when_some(progress_label, |column, label| {
+                    column
+                        .child(
+                            div()
+                                .pt(px(4.0))
+                                .h(px(6.0))
+                                .w_full()
+                                .rounded(px(3.0))
+                                .bg(progress_track_color)
+                                .when_some(progress_fraction, |track, fraction| {
+                                    track.child(
+                                        div()
+                                            .h_full()
+                                            .rounded(px(3.0))
+                                            .bg(progress_bar_color)
+                                            .w(relative(fraction)),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .pt(px(2.0))
+                                .text_size(px(typography.caption.size))
+                                .text_color(colors.on_subtle)
+                                .child(label),
+                        )
+                }),
         )
+        .when(phase.is_some(), |row| {
+            row.child(
+                Button::new(cancel_id)
+                    .label(if cancelling {
+                        "Cancelling..."
+                    } else {
+                        "Cancel"
+                    })
+                    .appearance(ButtonAppearance::Neutral)
+                    .size(ButtonSize::Compact)
+                    .disabled(cancelling)
+                    .on_click({
+                        let state_entity = state_entity.clone();
+                        move |_, _, app_cx| cancel_attachment_transfer(&state_entity, app_cx)
+                    }),
+            )
+        })
         .when(previewable, |row| {
             row.child(
                 Button::new(SharedString::from(format!(
