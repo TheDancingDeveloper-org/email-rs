@@ -436,7 +436,7 @@ pub(crate) async fn load_message_collection_with_client(
         .or_else(|| messages.first().map(|message| message.id.clone()));
     let (selected_full_message, selected_message_labels) =
         if let Some(message_id) = selected_message.as_deref() {
-            match client.get_message(message_id).await {
+            match open_message(client, message_id).await {
                 Ok(full_message) => {
                     update_summary_from_full_message(&mut messages, &full_message);
                     let labels = client
@@ -1284,7 +1284,18 @@ pub(crate) fn apply_loaded_sync_refresh(
     state.labels = loaded.labels;
 
     if let (Some(messages_request), Some(messages)) = (request.messages_request, loaded.messages) {
-        apply_loaded_message_collection(state, messages_request, messages);
+        let previous = state.messages.clone();
+        let upcoming = messages.messages.clone();
+        if apply_loaded_message_collection(state, messages_request, messages) {
+            let raised = new_mail_notifications(
+                &previous,
+                &upcoming,
+                state.notifications_enabled,
+                state.notify_inbox_only,
+                &state.folders_by_account,
+            );
+            state.outgoing_notifications.extend(raised);
+        }
     }
 
     state.last_error = None;
@@ -1390,8 +1401,7 @@ pub(crate) fn load_full_message(base_url: String, message_id: String) -> Result<
         .build()?;
     rt.block_on(async move {
         let client = EmailClient::new(&base_url)?;
-        let message = client
-            .get_message(&message_id)
+        let message = open_message(&client, &message_id)
             .await
             .with_context(|| format!("get message {message_id}"))?;
         let labels = client
@@ -1477,6 +1487,13 @@ pub(crate) fn apply_full_message(state: &mut NativeAppState, full_message: FullM
         decrement_folder_unread(&mut state.folders_by_account, &full_message.folder_id);
     }
     state.selected_message = Some(full_message.id.clone());
+    schedule_mark_read(
+        &mut state.pending_mark_read,
+        &full_message.id,
+        full_message.is_read,
+        state.mark_read_delay_secs,
+        Instant::now(),
+    );
     state.show_external_images = full_message
         .from_email
         .as_deref()

@@ -72,6 +72,23 @@ impl EmailDesktopApp {
                                 }
                             });
                         });
+                        if let Ok(Some(mutation)) = app.update(&mut async_cx, |app, cx| {
+                            take_due_mark_read_mutation(&app.state, cx)
+                        }) {
+                            let _ = app.update(&mut async_cx, |app, cx| {
+                                start_message_mutation_and_refresh(&app.state, mutation, cx);
+                            });
+                        }
+                        let _ = app.update(&mut async_cx, |app, cx| {
+                            let raised = app.state.update(cx, |state, _| {
+                                std::mem::take(&mut state.outgoing_notifications)
+                            });
+                            for notification in raised {
+                                if let Err(err) = show_desktop_notification(&notification) {
+                                    tracing::warn!("desktop notification failed: {err:#}");
+                                }
+                            }
+                        });
                         if let Ok(Some(mutation)) =
                             app.update(&mut async_cx, |app, cx| take_expired_undo(&app.state, cx))
                         {

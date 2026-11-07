@@ -8,18 +8,27 @@ from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.error_response import ErrorResponse
 from ...models.full_message import FullMessage
-from ...types import Response
+from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     id: str,
+    *,
+    mark_read: bool | Unset = UNSET,
 ) -> dict[str, Any]:
+
+    params: dict[str, Any] = {}
+
+    params["mark_read"] = mark_read
+
+    params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
 
     _kwargs: dict[str, Any] = {
         "method": "get",
         "url": "/messages/{id}".format(
             id=quote(str(id), safe=""),
         ),
+        "params": params,
     }
 
     return _kwargs
@@ -69,10 +78,12 @@ def sync_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    mark_read: bool | Unset = UNSET,
 ) -> Response[ErrorResponse | FullMessage]:
     """
     Args:
         id (str):
+        mark_read (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -84,6 +95,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        mark_read=mark_read,
     )
 
     response = client.get_httpx_client().request(
@@ -97,10 +109,12 @@ def sync(
     id: str,
     *,
     client: AuthenticatedClient,
+    mark_read: bool | Unset = UNSET,
 ) -> ErrorResponse | FullMessage | None:
     """
     Args:
         id (str):
+        mark_read (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -113,6 +127,7 @@ def sync(
     return sync_detailed(
         id=id,
         client=client,
+        mark_read=mark_read,
     ).parsed
 
 
@@ -120,10 +135,12 @@ async def asyncio_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    mark_read: bool | Unset = UNSET,
 ) -> Response[ErrorResponse | FullMessage]:
     """
     Args:
         id (str):
+        mark_read (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -135,6 +152,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        mark_read=mark_read,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -146,10 +164,12 @@ async def asyncio(
     id: str,
     *,
     client: AuthenticatedClient,
+    mark_read: bool | Unset = UNSET,
 ) -> ErrorResponse | FullMessage | None:
     """
     Args:
         id (str):
+        mark_read (bool | Unset):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -163,5 +183,6 @@ async def asyncio(
         await asyncio_detailed(
             id=id,
             client=client,
+            mark_read=mark_read,
         )
     ).parsed

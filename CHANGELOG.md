@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Desktop settings depth (#86): the mark-read delay now holds a message unread (`GET /messages/{id}?mark_read=false`) until the delay elapses, reply-all default fills reply recipients from the original `To` (own address excluded; `Cc` is not exposed by the API), and new unread mail raises a desktop notification subject to the master switch and a new "Notify for Inbox only" rule. The conversation-view toggle already controlled grouping.
 - Opt-in Gmail API history sync (`EMAIL_RS_GMAIL_API_SYNC=1`, off by default): labels as folders, `users.history.list` from a persisted per-label historyId, full resync on 404, historyId saved only after the message write commits. IMAP remains the default path.
 
 ## 0.7.3

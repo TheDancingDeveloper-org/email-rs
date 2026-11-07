@@ -59,15 +59,29 @@ pub(crate) fn start_reply_draft(state_entity: &Entity<NativeAppState>, app_cx: &
             return None;
         };
 
+        let own_addresses: Vec<String> = state
+            .accounts
+            .iter()
+            .filter(|account| account.id == account_id)
+            .map(|account| account.email.clone())
+            .collect();
         state.compose = ComposeState {
             open: true,
             mode: Some("reply".to_string()),
             account_id: Some(account_id.clone()),
-            to: seed
-                .recipients
-                .into_iter()
-                .map(|(value, _)| value)
-                .collect(),
+            to: reply_recipients(
+                seed.recipients
+                    .into_iter()
+                    .map(|(value, _)| value)
+                    .next()
+                    .unwrap_or_default(),
+                state
+                    .selected_full_message
+                    .as_ref()
+                    .and_then(|message| message.to.as_deref()),
+                &own_addresses,
+                state.reply_all_default,
+            ),
             subject: Some(reply_subject(selected_subject(state))),
             body: String::new(),
             in_reply_to: selected_in_reply_to(state),

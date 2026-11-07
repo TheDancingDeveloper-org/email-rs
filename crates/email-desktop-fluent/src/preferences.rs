@@ -107,6 +107,7 @@ pub(crate) fn parse_native_preferences(raw: &str) -> NativePreferences {
             "reply_all_default" => preferences.reply_all_default = parse_bool(value),
             "conversation_view" => preferences.conversation_view = parse_bool(value),
             "notifications_enabled" => preferences.notifications_enabled = parse_bool(value),
+            "notify_inbox_only" => preferences.notify_inbox_only = parse_bool(value),
             other => {
                 if let Some(id) = other.strip_prefix("key.") {
                     let keystroke = value.trim();
@@ -124,7 +125,7 @@ pub(crate) fn parse_native_preferences(raw: &str) -> NativePreferences {
 
 pub(crate) fn serialize_native_preferences(preferences: &NativePreferences) -> String {
     let mut out = format!(
-        "theme={}\ndensity={}\nemail_sidebar_w={}\nemail_msglist_w={}\nremote_image_allowlist={}\nundo_window_secs={}\nmark_read_delay_secs={}\nreply_all_default={}\nconversation_view={}\nnotifications_enabled={}\n",
+        "theme={}\ndensity={}\nemail_sidebar_w={}\nemail_msglist_w={}\nremote_image_allowlist={}\nundo_window_secs={}\nmark_read_delay_secs={}\nreply_all_default={}\nconversation_view={}\nnotifications_enabled={}\nnotify_inbox_only={}\n",
         preferences.theme.as_str(),
         preferences.density_level.min(8),
         preferences.layout.sidebar_width,
@@ -139,7 +140,8 @@ pub(crate) fn serialize_native_preferences(preferences: &NativePreferences) -> S
         clamp_mark_read_delay(preferences.mark_read_delay_secs),
         preferences.reply_all_default,
         preferences.conversation_view,
-        preferences.notifications_enabled
+        preferences.notifications_enabled,
+        preferences.notify_inbox_only
     );
     for (id, keystroke) in &preferences.key_overrides {
         out.push_str(&format!("key.{id}={keystroke}\n"));
@@ -202,6 +204,7 @@ pub(crate) fn update_native_preferences(
 ) {
     let preferences = state_entity.update(app_cx, |state, cx| {
         update(state);
+        set_defer_mark_read(state.mark_read_delay_secs > 0);
         cx.notify();
         NativePreferences::from_state(state)
     });

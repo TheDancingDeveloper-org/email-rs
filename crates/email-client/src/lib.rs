@@ -459,6 +459,16 @@ impl EmailClient {
         self.get(&format!("messages/{message_id}"), &[]).await
     }
 
+    /// Fetch a message without marking it read, so the caller can apply its own
+    /// mark-as-read delay.
+    pub async fn get_message_unmarked(&self, message_id: &str) -> Result<FullMessage> {
+        self.get(
+            &format!("messages/{message_id}"),
+            &[("mark_read", "false".to_string())],
+        )
+        .await
+    }
+
     pub async fn get_thread(&self, thread_id: &str) -> Result<Vec<Message>> {
         self.get(&format!("threads/{thread_id}"), &[]).await
     }
