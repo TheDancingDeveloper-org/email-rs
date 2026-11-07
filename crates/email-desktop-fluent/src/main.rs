@@ -12,6 +12,7 @@ mod compose;
 mod compose_view;
 mod conversation;
 mod export;
+mod mail_behavior;
 mod message_actions;
 mod message_list;
 mod message_move;
@@ -57,6 +58,8 @@ use compose_view::*;
 use conversation::*;
 #[allow(unused_imports)]
 use export::*;
+#[allow(unused_imports)]
+use mail_behavior::*;
 #[allow(unused_imports)]
 use message_actions::*;
 #[allow(unused_imports)]

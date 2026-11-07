@@ -1280,10 +1280,19 @@ pub async fn list_messages(
     Ok(Json(rows).into_response())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct GetMessageQuery {
+    /// `false` returns the message without marking it read, so a client can
+    /// apply its own mark-as-read delay. Defaults to `true`.
+    pub mark_read: Option<bool>,
+}
+
 pub async fn get_message(
     State(state): State<Arc<AppState>>,
     Path(message_id): Path<String>,
+    Query(q): Query<GetMessageQuery>,
 ) -> Result<Json<serde_json::Value>> {
+    let mark_read = q.mark_read.unwrap_or(true);
     let msg = sqlx::query_as::<_, MessageRow>(
         r#"SELECT id, id AS occurrence_id, logical_id, account_id, folder_id, uid, message_id, thread_id,
                   subject, from_name, from_email, to_json, date,
@@ -1368,7 +1377,7 @@ pub async fn get_message(
         }
     }
 
-    if !msg.is_read {
+    if mark_read && !msg.is_read {
         if let Some((folder, uid, provider)) = &provider {
             if let Err(error) = provider.mark_seen(folder, *uid).await {
                 tracing::warn!("mark_seen failed: {}", error);
@@ -1377,11 +1386,13 @@ pub async fn get_message(
     }
 
     // Mark as read in local DB.
-    sqlx::query("UPDATE messages SET is_read = 1 WHERE id = ?")
-        .bind(&message_id)
-        .execute(&state.pool)
-        .await?;
-    refresh_folder_counts(&state.pool, &msg.folder_id).await?;
+    if mark_read {
+        sqlx::query("UPDATE messages SET is_read = 1 WHERE id = ?")
+            .bind(&message_id)
+            .execute(&state.pool)
+            .await?;
+        refresh_folder_counts(&state.pool, &msg.folder_id).await?;
+    }
     let attachments = load_message_attachments(&state.pool, &message_id).await?;
     let body_headers = body.as_ref().and_then(|body| body.raw_headers.clone());
     let trust_signals = message_trust_signals(body_headers.as_deref(), msg.from_email.as_deref());
@@ -1400,7 +1411,7 @@ pub async fn get_message(
         "fromEmail": msg.from_email,
         "to": msg.to_json,
         "date": msg.date,
-        "isRead": true,
+        "isRead": mark_read || msg.is_read,
         "isFlagged": msg.is_flagged,
         "isDraft": msg.is_draft,
         "hasAttachments": msg.has_attachments,
@@ -1987,6 +1998,48 @@ mod tests {
 
         let is_read: bool =
             sqlx::query_scalar("SELECT is_read FROM messages WHERE id = 'msg-read'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert!(is_read);
+    }
+
+    #[tokio::test]
+    async fn get_message_with_mark_read_false_leaves_message_unread() {
+        let state = setup().await;
+        seed_account(&state.pool, "acc1").await;
+        seed_folder(&state.pool, "fld1", "acc1", None).await;
+        seed_message(&state.pool, "msg-keep", "acc1", "fld1").await;
+        sqlx::query("UPDATE messages SET is_read = 0 WHERE id = 'msg-keep'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+
+        let (_, body) = req(
+            crate::api::router(Arc::clone(&state)),
+            "GET",
+            "/messages/msg-keep?mark_read=false",
+            None,
+        )
+        .await;
+        assert_eq!(body["isRead"], false);
+        let is_read: bool =
+            sqlx::query_scalar("SELECT is_read FROM messages WHERE id = 'msg-keep'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert!(!is_read, "mark_read=false must not mark the message read");
+
+        let (_, body) = req(
+            crate::api::router(Arc::clone(&state)),
+            "GET",
+            "/messages/msg-keep",
+            None,
+        )
+        .await;
+        assert_eq!(body["isRead"], true);
+        let is_read: bool =
+            sqlx::query_scalar("SELECT is_read FROM messages WHERE id = 'msg-keep'")
                 .fetch_one(&state.pool)
                 .await
                 .unwrap();

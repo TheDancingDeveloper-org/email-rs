@@ -63,7 +63,12 @@ fn message(id: &str, folder_id: &str, is_read: bool) -> Message {
     }
 }
 
-fn full_message(id: &str, folder_id: &str, is_read: bool, is_flagged: bool) -> FullMessage {
+pub(crate) fn full_message(
+    id: &str,
+    folder_id: &str,
+    is_read: bool,
+    is_flagged: bool,
+) -> FullMessage {
     FullMessage {
         id: id.to_string(),
         occurrence_id: id.to_string(),
@@ -592,6 +597,7 @@ fn native_preferences_parse_and_clamp_density() {
             reply_all_default: DEFAULT_REPLY_ALL_DEFAULT,
             conversation_view: DEFAULT_CONVERSATION_VIEW,
             notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
+            notify_inbox_only: DEFAULT_NOTIFY_INBOX_ONLY,
             key_overrides: BTreeMap::new(),
         }
     );
@@ -627,6 +633,7 @@ fn native_preferences_round_trip_to_disk() {
         reply_all_default: true,
         conversation_view: false,
         notifications_enabled: false,
+        notify_inbox_only: false,
         key_overrides: BTreeMap::from([("compose".to_string(), "ctrl-n".to_string())]),
     };
 
@@ -3142,4 +3149,24 @@ fn needs_reauth_event_shows_reconnect_error_until_reauthed() {
 fn blocked_images_label_pluralises() {
     assert_eq!(blocked_images_label(1), "1 external image is blocked.");
     assert_eq!(blocked_images_label(3), "3 external images are blocked.");
+}
+
+#[test]
+fn opening_unread_message_with_delay_schedules_mark_read() {
+    let mut state = NativeAppState {
+        mark_read_delay_secs: 4,
+        ..NativeAppState::default()
+    };
+    apply_full_message(&mut state, full_message("m1", "f", false, false));
+    assert_eq!(
+        state
+            .pending_mark_read
+            .as_ref()
+            .map(|p| p.message_id.as_str()),
+        Some("m1")
+    );
+
+    let mut immediate = NativeAppState::default();
+    apply_full_message(&mut immediate, full_message("m1", "f", true, false));
+    assert!(immediate.pending_mark_read.is_none());
 }

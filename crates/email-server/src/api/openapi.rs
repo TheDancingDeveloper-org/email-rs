@@ -371,7 +371,10 @@ fn doc_list_messages() {}
     get,
     path = "/messages/{id}",
     security(("bearerAuth" = ["mail.body.read"])),
-    params(("id" = String, Path, description = "Mailbox occurrence ID")),
+    params(
+        ("id" = String, Path, description = "Mailbox occurrence ID"),
+        ("mark_read" = Option<bool>, Query, description = "Set false to read without marking the message read (default true)")
+    ),
     responses((status = 200, body = FullMessage), (status = 404, body = ErrorResponse))
 )]
 fn doc_get_message() {}

@@ -1037,6 +1037,15 @@ pub(crate) fn settings_general_body(
             colors.on_subtle,
             |state| state.notifications_enabled = !state.notifications_enabled,
         ))
+        .child(settings_preference_checkbox(
+            state_entity,
+            "settings-notify-inbox-only",
+            "Notify for Inbox only",
+            "Raise notifications only for new unread mail in an Inbox folder.",
+            state.notify_inbox_only,
+            colors.on_subtle,
+            |state| state.notify_inbox_only = !state.notify_inbox_only,
+        ))
         .child(
             div()
                 .flex()

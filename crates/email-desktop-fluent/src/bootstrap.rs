@@ -556,7 +556,7 @@ pub(crate) async fn load_accounts(client: &EmailClient) -> Result<NativeAppState
 
     let selected_message = messages.first().map(|message| message.id.clone());
     let selected_full_message = if let Some(message_id) = selected_message.as_deref() {
-        match client.get_message(message_id).await {
+        match open_message(client, message_id).await {
             Ok(full_message) => {
                 let was_unread = messages
                     .iter()
