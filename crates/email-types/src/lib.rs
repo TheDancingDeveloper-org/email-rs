@@ -74,6 +74,10 @@ pub struct CreateAccount {
     pub smtp_host: Option<String>,
     pub smtp_port: Option<i64>,
     pub smtp_password: Option<String>,
+    /// SMTP transport security: `implicit` (TLS from connect, usually 465) or
+    /// `starttls` (usually 587). Omitted: derived from the SMTP port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smtp_security: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]

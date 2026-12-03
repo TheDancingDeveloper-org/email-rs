@@ -26,6 +26,8 @@ class CreateAccount:
         smtp_host (None | str | Unset):
         smtp_password (None | str | Unset):
         smtp_port (int | None | Unset):
+        smtp_security (None | str | Unset): SMTP transport security: `implicit` (TLS from connect, usually 465) or
+            `starttls` (usually 587). Omitted: derived from the SMTP port.
         use_ssl (bool | None | Unset):
     """
 
@@ -40,6 +42,7 @@ class CreateAccount:
     smtp_host: None | str | Unset = UNSET
     smtp_password: None | str | Unset = UNSET
     smtp_port: int | None | Unset = UNSET
+    smtp_security: None | str | Unset = UNSET
     use_ssl: bool | None | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -94,6 +97,12 @@ class CreateAccount:
         else:
             smtp_port = self.smtp_port
 
+        smtp_security: None | str | Unset
+        if isinstance(self.smtp_security, Unset):
+            smtp_security = UNSET
+        else:
+            smtp_security = self.smtp_security
+
         use_ssl: bool | None | Unset
         if isinstance(self.use_ssl, Unset):
             use_ssl = UNSET
@@ -124,6 +133,8 @@ class CreateAccount:
             field_dict["smtpPassword"] = smtp_password
         if smtp_port is not UNSET:
             field_dict["smtpPort"] = smtp_port
+        if smtp_security is not UNSET:
+            field_dict["smtpSecurity"] = smtp_security
         if use_ssl is not UNSET:
             field_dict["useSsl"] = use_ssl
 
@@ -203,6 +214,15 @@ class CreateAccount:
 
         smtp_port = _parse_smtp_port(d.pop("smtpPort", UNSET))
 
+        def _parse_smtp_security(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        smtp_security = _parse_smtp_security(d.pop("smtpSecurity", UNSET))
+
         def _parse_use_ssl(data: object) -> bool | None | Unset:
             if data is None:
                 return data
@@ -224,6 +244,7 @@ class CreateAccount:
             smtp_host=smtp_host,
             smtp_password=smtp_password,
             smtp_port=smtp_port,
+            smtp_security=smtp_security,
             use_ssl=use_ssl,
         )
 

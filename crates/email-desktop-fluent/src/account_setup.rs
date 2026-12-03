@@ -45,6 +45,7 @@ pub(crate) struct AccountSetupFormDraft {
     pub(crate) smtp_password: String,
     pub(crate) same_password: bool,
     pub(crate) imap_use_ssl: Option<bool>,
+    pub(crate) smtp_security: Option<&'static str>,
 }
 
 pub(crate) struct AccountSetupModal {
@@ -62,6 +63,7 @@ pub(crate) struct AccountSetupModal {
     pub(crate) smtp_password_input: Entity<TextInput>,
     pub(crate) same_password: bool,
     pub(crate) imap_use_ssl: Option<bool>,
+    pub(crate) smtp_security: Option<&'static str>,
     pub(crate) submitting: bool,
     pub(crate) discovering: bool,
     pub(crate) refreshing: bool,
@@ -90,6 +92,7 @@ impl AccountSetupModal {
                 .new(|_| TextInput::new().placeholder("SMTP password").masked(true)),
             same_password: true,
             imap_use_ssl: None,
+            smtp_security: None,
             submitting: false,
             discovering: false,
             refreshing: false,
@@ -106,6 +109,7 @@ impl AccountSetupModal {
         self.mode = AccountSetupMode::Choice;
         self.same_password = true;
         self.imap_use_ssl = None;
+        self.smtp_security = None;
         self.submitting = false;
         self.discovering = false;
         self.refreshing = false;

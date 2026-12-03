@@ -25,6 +25,40 @@ pub enum SmtpTlsMode {
     StartTls,
 }
 
+impl SmtpTlsMode {
+    /// Parse a stored or requested security value (`implicit`/`ssl`/`tls`
+    /// or `starttls`), case-insensitively.
+    pub fn parse(value: &str) -> crate::error::Result<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "implicit" | "ssl" | "tls" | "implicit_tls" | "implicit-tls" => Ok(Self::Implicit),
+            "starttls" | "start_tls" | "start-tls" => Ok(Self::StartTls),
+            other => Err(crate::error::AppError::Validation(format!(
+                "unsupported SMTP security {other:?}; use implicit or starttls"
+            ))),
+        }
+    }
+
+    pub fn as_db_str(self) -> &'static str {
+        match self {
+            Self::Implicit => "implicit",
+            Self::StartTls => "starttls",
+        }
+    }
+
+    /// The mode for a basic account: the stored value when present and
+    /// valid, else derived from the port (587 and 25 are STARTTLS; 465 and
+    /// any other port keep the historical implicit-TLS default).
+    pub fn for_account(stored: Option<&str>, port: u16) -> Self {
+        if let Some(mode) = stored.and_then(|value| Self::parse(value).ok()) {
+            return mode;
+        }
+        match port {
+            587 | 25 => Self::StartTls,
+            _ => Self::Implicit,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutboundMessage {
     pub from: String,
@@ -195,6 +229,35 @@ mod tests {
             serde_json::from_str::<SmtpTlsMode>("\"StartTls\"").unwrap(),
             SmtpTlsMode::StartTls
         );
+    }
+
+    #[test]
+    fn account_tls_mode_honours_stored_security_then_port() {
+        // Discovered STARTTLS on 587 and implicit TLS on 465.
+        assert_eq!(
+            SmtpTlsMode::for_account(Some("starttls"), 587),
+            SmtpTlsMode::StartTls
+        );
+        assert_eq!(
+            SmtpTlsMode::for_account(Some("implicit"), 465),
+            SmtpTlsMode::Implicit
+        );
+        // Stored value wins over the port.
+        assert_eq!(
+            SmtpTlsMode::for_account(Some("STARTTLS"), 2525),
+            SmtpTlsMode::StartTls
+        );
+        // Legacy accounts with no stored value derive from the port.
+        assert_eq!(SmtpTlsMode::for_account(None, 587), SmtpTlsMode::StartTls);
+        assert_eq!(SmtpTlsMode::for_account(None, 465), SmtpTlsMode::Implicit);
+        assert_eq!(SmtpTlsMode::for_account(None, 2465), SmtpTlsMode::Implicit);
+    }
+
+    #[test]
+    fn tls_mode_parse_rejects_unknown_values() {
+        assert_eq!(SmtpTlsMode::parse("ssl").unwrap(), SmtpTlsMode::Implicit);
+        assert!(SmtpTlsMode::parse("plain").is_err());
+        assert_eq!(SmtpTlsMode::StartTls.as_db_str(), "starttls");
     }
 
     #[test]

@@ -84,12 +84,13 @@ pub(crate) async fn build_outbound(
                 .smtp_host
                 .or(account.host)
                 .ok_or_else(|| AppError::Smtp("no SMTP host configured for account".to_string()))?;
+            let port = account.smtp_port.or(account.port).unwrap_or(587) as u16;
             SmtpConfig {
                 host,
-                port: account.smtp_port.or(account.port).unwrap_or(587) as u16,
+                port,
                 username: account.email.clone(),
                 password,
-                tls_mode: SmtpTlsMode::Implicit,
+                tls_mode: SmtpTlsMode::for_account(account.smtp_security.as_deref(), port),
                 xoauth2: false,
             }
         }

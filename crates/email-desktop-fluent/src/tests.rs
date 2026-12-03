@@ -2417,6 +2417,7 @@ fn account_setup_draft() -> AccountSetupFormDraft {
         smtp_password: "smtp-secret".to_string(),
         same_password: true,
         imap_use_ssl: None,
+        smtp_security: None,
     }
 }
 
@@ -2435,6 +2436,24 @@ fn manual_account_request_trims_fields_and_reuses_imap_password() {
     assert_eq!(request.smtp_port, Some(587));
     assert_eq!(request.smtp_password.as_deref(), Some("imap-secret"));
     assert_eq!(request.use_ssl, None);
+    assert_eq!(request.smtp_security, None);
+}
+
+#[test]
+fn discovered_smtp_security_maps_to_server_modes() {
+    assert_eq!(discovered_smtp_security("STARTTLS"), Some("starttls"));
+    assert_eq!(discovered_smtp_security("ssl"), Some("implicit"));
+    assert_eq!(discovered_smtp_security("plain"), None);
+
+    let mut draft = account_setup_draft();
+    draft.smtp_security = discovered_smtp_security("starttls");
+    assert_eq!(
+        build_manual_account_request(draft)
+            .unwrap()
+            .smtp_security
+            .as_deref(),
+        Some("starttls")
+    );
 }
 
 #[test]

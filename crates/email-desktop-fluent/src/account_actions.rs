@@ -160,6 +160,7 @@ pub(crate) fn start_account_setup_create(
                 smtp_password: modal.smtp_password_input.read(app_cx).text().to_string(),
                 same_password: modal.same_password,
                 imap_use_ssl: modal.imap_use_ssl,
+                smtp_security: modal.smtp_security,
             },
             modal.is_busy(),
         )
@@ -645,12 +646,23 @@ pub(crate) fn build_manual_account_request(
         smtp_host: Some(smtp_host),
         smtp_port: Some(smtp_port),
         smtp_password: Some(smtp_password),
+        smtp_security: draft.smtp_security.map(str::to_string),
     })
 }
 
 pub(crate) fn discovered_imap_security(security: &str) -> Option<bool> {
     match security.trim().to_ascii_lowercase().as_str() {
         "tls" | "ssl" | "implicit_tls" | "implicit-tls" => Some(true),
+        _ => None,
+    }
+}
+
+/// The SMTP security a discovered candidate asks for, as the server's
+/// `smtpSecurity` value; `None` for plaintext or unknown modes.
+pub(crate) fn discovered_smtp_security(security: &str) -> Option<&'static str> {
+    match security.trim().to_ascii_lowercase().as_str() {
+        "tls" | "ssl" | "implicit_tls" | "implicit-tls" => Some("implicit"),
+        "starttls" | "start_tls" | "start-tls" => Some("starttls"),
         _ => None,
     }
 }
@@ -679,6 +691,7 @@ pub(crate) fn build_microsoft_app_password_request(
         smtp_host: Some(smtp_host),
         smtp_port: Some(smtp_port),
         smtp_password: Some(password),
+        smtp_security: None,
     })
 }
 
@@ -746,9 +759,10 @@ fn apply_account_discovery(
 ) {
     if let Some(candidate) = response.candidates.iter().find(|candidate| {
         discovered_imap_security(&candidate.imap.security).is_some()
-            && discovered_imap_security(&candidate.smtp.security).is_some()
+            && discovered_smtp_security(&candidate.smtp.security).is_some()
     }) {
         modal.imap_use_ssl = Some(true);
+        modal.smtp_security = discovered_smtp_security(&candidate.smtp.security);
         modal
             .imap_host_input
             .update(cx, |input, cx| input.set_value(&candidate.imap.host, cx));
@@ -764,11 +778,12 @@ fn apply_account_discovery(
         modal.status = Some((format!("Found settings via {}.", candidate.source), true));
     } else {
         modal.imap_use_ssl = None;
+        modal.smtp_security = None;
         modal.status = Some((
             if response.candidates.is_empty() {
                 "No mail settings were found; enter them manually.".into()
             } else {
-                "Discovery found only STARTTLS or unencrypted settings, which aren't supported; enter details manually.".into()
+                "Discovery found only STARTTLS IMAP or unencrypted settings, which aren't supported; enter details manually.".into()
             },
             false,
         ));
@@ -781,7 +796,7 @@ mod discovery_tests {
     use email_client::{AccountCandidate, DiscoveryResponse, MailEndpoint};
 
     #[gpui::test]
-    fn discovery_fills_only_implicit_tls_candidates(cx: &mut gpui::TestAppContext) {
+    fn discovery_fills_implicit_tls_imap_candidates(cx: &mut gpui::TestAppContext) {
         fluent_test_utils::init_fluent_test(cx);
         let state = cx.new(|_| NativeAppState::default());
         let modal = cx.new(|cx| AccountSetupModal::new(cx, state));
@@ -825,6 +840,7 @@ mod discovery_tests {
                     if filled { "465" } else { "" }
                 );
                 assert_eq!(modal.imap_use_ssl, filled.then_some(true));
+                assert_eq!(modal.smtp_security, filled.then_some("implicit"));
                 let (message, success) = modal.status.as_ref().unwrap();
                 assert_eq!(*success, filled);
                 if !filled {
@@ -834,7 +850,7 @@ mod discovery_tests {
         }
         modal.update(cx, |modal, cx| {
             let mut incompatible = candidate("ssl");
-            incompatible.smtp.security = "starttls".into();
+            incompatible.imap.security = "starttls".into();
             let mut compatible = candidate("ssl");
             compatible.imap.host = "compatible.example.test".into();
             apply_account_discovery(
@@ -850,6 +866,23 @@ mod discovery_tests {
                 modal.imap_host_input.read(cx).text(),
                 "compatible.example.test"
             );
+        });
+        modal.update(cx, |modal, cx| {
+            let mut submission = candidate("ssl");
+            submission.smtp.port = 587;
+            submission.smtp.security = "STARTTLS".into();
+            apply_account_discovery(
+                modal,
+                &DiscoveryResponse {
+                    email: "me@example.test".into(),
+                    domain: "example.test".into(),
+                    candidates: vec![submission],
+                },
+                cx,
+            );
+            assert_eq!(modal.smtp_port_input.read(cx).text(), "587");
+            assert_eq!(modal.smtp_security, Some("starttls"));
+            assert_eq!(modal.imap_use_ssl, Some(true));
         });
     }
 }
