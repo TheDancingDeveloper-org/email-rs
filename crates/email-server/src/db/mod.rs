@@ -513,7 +513,21 @@ fn migrations() -> Vec<Migration> {
             name: "account_vacation",
             apply: in_transaction!(run_account_vacation_migration),
         },
+        Migration {
+            version: 37,
+            name: "account_smtp_security",
+            apply: in_transaction!(run_account_smtp_security_migration),
+        },
     ]
+}
+
+/// Per-account SMTP transport security (`implicit` or `starttls`). NULL on
+/// existing accounts, which derive it from the SMTP port.
+async fn run_account_smtp_security_migration(conn: &mut SqliteConnection) -> anyhow::Result<()> {
+    sqlx::query("ALTER TABLE accounts ADD COLUMN smtp_security TEXT")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 /// Per-account vacation auto-reply settings, stored once the provider has

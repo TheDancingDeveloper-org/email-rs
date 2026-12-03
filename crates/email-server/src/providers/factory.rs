@@ -20,12 +20,13 @@ pub struct AccountConfig {
     pub smtp_host: Option<String>,
     pub smtp_port: Option<i64>,
     pub smtp_password: Option<String>,
+    pub smtp_security: Option<String>,
 }
 
 pub async fn load_account_config(pool: &SqlitePool, account_id: &str) -> Result<AccountConfig> {
     let mut account = sqlx::query_as::<_, AccountConfig>(
         r#"SELECT id, email, provider_type, auth_type, oauth_token_json, host, port, password,
-                  smtp_host, smtp_port, smtp_password FROM accounts WHERE id = ?"#,
+                  smtp_host, smtp_port, smtp_password, smtp_security FROM accounts WHERE id = ?"#,
     )
     .bind(account_id)
     .fetch_optional(pool)

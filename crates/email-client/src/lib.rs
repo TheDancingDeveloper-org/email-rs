@@ -1485,6 +1485,7 @@ mod tests {
             smtp_host: Some("smtp.example.test".into()),
             smtp_port: Some(587),
             smtp_password: Some("secret".into()),
+            smtp_security: None,
         };
         let json = serde_json::to_value(body).unwrap();
         assert_eq!(json["providerType"], "generic_imap");

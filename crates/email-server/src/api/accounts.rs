@@ -27,6 +27,12 @@ pub async fn create_account(
 ) -> Result<Json<AccountRow>> {
     let id = Uuid::new_v4().to_string();
     let use_ssl = body.use_ssl.unwrap_or(true);
+    let smtp_security = body
+        .smtp_security
+        .as_deref()
+        .map(crate::smtp::SmtpTlsMode::parse)
+        .transpose()?
+        .map(crate::smtp::SmtpTlsMode::as_db_str);
     let oauth_token_json = crate::credentials::seal_optional(body.oauth_token_json.as_deref())?;
     let password = crate::credentials::seal_optional(body.password.as_deref())?;
     let smtp_password = crate::credentials::seal_optional(body.smtp_password.as_deref())?;
@@ -34,8 +40,9 @@ pub async fn create_account(
     sqlx::query(
         r#"INSERT INTO accounts
                (id, name, email, provider_type, auth_type, oauth_token_json,
-                host, port, use_ssl, password, smtp_host, smtp_port, smtp_password)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+                host, port, use_ssl, password, smtp_host, smtp_port, smtp_password,
+                smtp_security)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     )
     .bind(&id)
     .bind(&body.name)
@@ -50,6 +57,7 @@ pub async fn create_account(
     .bind(&body.smtp_host)
     .bind(body.smtp_port)
     .bind(smtp_password)
+    .bind(smtp_security)
     .execute(&state.pool)
     .await?;
 
