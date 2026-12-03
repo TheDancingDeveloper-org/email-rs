@@ -2,6 +2,6 @@
 # Dockerfiles and the Woodpecker release read the channel from here.
 # The workspace MSRV is `rust-version` in Cargo.toml.
 [toolchain]
-channel = "1.95.0"
+channel = "1.100.0"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
