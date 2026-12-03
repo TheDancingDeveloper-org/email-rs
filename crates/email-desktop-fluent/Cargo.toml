@@ -13,11 +13,11 @@ dotenvy = "0.15"
 email-client = { path = "../email-client" }
 email-server = { path = "../email-server" }
 email-types = { path = "../email-types" }
-fluent-app = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", rev = "1b61b73a20377ae7adbb411727fd9e8e13a353be" }
-fluent-core = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", rev = "1b61b73a20377ae7adbb411727fd9e8e13a353be" }
-fluent-layout = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", rev = "1b61b73a20377ae7adbb411727fd9e8e13a353be" }
-fluent-primitives = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", rev = "1b61b73a20377ae7adbb411727fd9e8e13a353be" }
-gpui = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", rev = "1b61b73a20377ae7adbb411727fd9e8e13a353be" }
+fluent-app = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", tag = "v4.0.0+zed.ba63a022c9a2" }
+fluent-core = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", tag = "v4.0.0+zed.ba63a022c9a2" }
+fluent-layout = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", tag = "v4.0.0+zed.ba63a022c9a2" }
+fluent-primitives = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", tag = "v4.0.0+zed.ba63a022c9a2" }
+gpui = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", tag = "v4.0.0+zed.ba63a022c9a2" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -25,5 +25,5 @@ tempfile = "3"
 rfd = "0.15"
 
 [dev-dependencies]
-gpui = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", rev = "1b61b73a20377ae7adbb411727fd9e8e13a353be", features = ["test-support"] }
-fluent-test-utils = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", rev = "1b61b73a20377ae7adbb411727fd9e8e13a353be" }
+gpui = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", tag = "v4.0.0+zed.ba63a022c9a2", features = ["test-support"] }
+fluent-test-utils = { git = "https://github.com/thedancingdeveloper/fluent-gpui.git", tag = "v4.0.0+zed.ba63a022c9a2" }
