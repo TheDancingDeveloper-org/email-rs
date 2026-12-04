@@ -598,6 +598,7 @@ fn native_preferences_parse_and_clamp_density() {
             conversation_view: DEFAULT_CONVERSATION_VIEW,
             notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
             notify_inbox_only: DEFAULT_NOTIFY_INBOX_ONLY,
+            notify_muted_accounts: BTreeSet::new(),
             key_overrides: BTreeMap::new(),
         }
     );
@@ -634,6 +635,7 @@ fn native_preferences_round_trip_to_disk() {
         conversation_view: false,
         notifications_enabled: false,
         notify_inbox_only: false,
+        notify_muted_accounts: BTreeSet::from(["acc-1".to_string(), "acc-2".to_string()]),
         key_overrides: BTreeMap::from([("compose".to_string(), "ctrl-n".to_string())]),
     };
 
@@ -3188,4 +3190,34 @@ fn opening_unread_message_with_delay_schedules_mark_read() {
     let mut immediate = NativeAppState::default();
     apply_full_message(&mut immediate, full_message("m1", "f", true, false));
     assert!(immediate.pending_mark_read.is_none());
+}
+
+#[test]
+fn notify_mute_toggles_per_account_and_drops_account_from_badge() {
+    let mut state = NativeAppState::default();
+    let folder = |account: &str, unread: i64| Folder {
+        id: format!("{account}-inbox"),
+        account_id: account.into(),
+        name: "Inbox".into(),
+        full_path: "INBOX".into(),
+        special_use: Some("inbox".into()),
+        delimiter: None,
+        unread_count: unread,
+        total_count: 0,
+        synced_at: None,
+        is_excluded: false,
+        is_subscribed: true,
+    };
+    state.folders_by_account = BTreeMap::from([
+        ("a".to_string(), vec![folder("a", 2)]),
+        ("b".to_string(), vec![folder("b", 5)]),
+    ]);
+    assert_eq!(total_unread_count(&state), 7);
+    toggle_notify_mute(&mut state, "b");
+    assert!(state.notify_muted_accounts.contains("b"));
+    assert_eq!(total_unread_count(&state), 2);
+    assert!(native_window_title(&state).starts_with("(2) "));
+    toggle_notify_mute(&mut state, "b");
+    assert!(state.notify_muted_accounts.is_empty());
+    assert_eq!(total_unread_count(&state), 7);
 }

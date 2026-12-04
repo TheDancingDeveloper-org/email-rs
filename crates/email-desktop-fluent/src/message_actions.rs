@@ -1292,6 +1292,7 @@ pub(crate) fn apply_loaded_sync_refresh(
                 &upcoming,
                 state.notifications_enabled,
                 state.notify_inbox_only,
+                &state.notify_muted_accounts,
                 &state.folders_by_account,
             );
             state.outgoing_notifications.extend(raised);

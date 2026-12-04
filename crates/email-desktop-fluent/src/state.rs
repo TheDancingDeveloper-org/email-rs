@@ -82,6 +82,9 @@ pub(crate) struct NativePreferences {
     pub(crate) conversation_view: bool,
     pub(crate) notifications_enabled: bool,
     pub(crate) notify_inbox_only: bool,
+    /// Accounts whose new mail raises no notification and adds nothing to the
+    /// unread badge.
+    pub(crate) notify_muted_accounts: BTreeSet<String>,
     /// Shortcut action id -> keystroke overrides (`key.<id>=<keystroke>`).
     pub(crate) key_overrides: BTreeMap<String, String>,
 }
@@ -99,6 +102,7 @@ impl NativePreferences {
             conversation_view: state.conversation_view,
             notifications_enabled: state.notifications_enabled,
             notify_inbox_only: state.notify_inbox_only,
+            notify_muted_accounts: state.notify_muted_accounts.clone(),
             key_overrides: state.key_overrides.clone(),
         }
     }
@@ -114,6 +118,7 @@ impl NativePreferences {
         state.conversation_view = self.conversation_view;
         state.notifications_enabled = self.notifications_enabled;
         state.notify_inbox_only = self.notify_inbox_only;
+        state.notify_muted_accounts = self.notify_muted_accounts.clone();
         set_defer_mark_read(self.mark_read_delay_secs > 0);
         state.key_overrides = self.key_overrides.clone();
     }
@@ -132,6 +137,7 @@ impl Default for NativePreferences {
             conversation_view: DEFAULT_CONVERSATION_VIEW,
             notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
             notify_inbox_only: DEFAULT_NOTIFY_INBOX_ONLY,
+            notify_muted_accounts: BTreeSet::new(),
             key_overrides: BTreeMap::new(),
         }
     }
@@ -280,6 +286,7 @@ pub(crate) struct NativeAppState {
     pub(crate) conversation_view: bool,
     pub(crate) notifications_enabled: bool,
     pub(crate) notify_inbox_only: bool,
+    pub(crate) notify_muted_accounts: BTreeSet<String>,
     /// Selected unread message waiting for the mark-as-read delay to elapse.
     pub(crate) pending_mark_read: Option<PendingMarkRead>,
     /// Notifications raised by the latest refresh, drained by the app tick.
@@ -347,6 +354,7 @@ impl Default for NativeAppState {
             conversation_view: DEFAULT_CONVERSATION_VIEW,
             notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
             notify_inbox_only: DEFAULT_NOTIFY_INBOX_ONLY,
+            notify_muted_accounts: BTreeSet::new(),
             pending_mark_read: None,
             outgoing_notifications: Vec::new(),
             key_overrides: BTreeMap::new(),

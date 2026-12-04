@@ -1046,6 +1046,14 @@ pub(crate) fn settings_general_body(
             colors.on_subtle,
             |state| state.notify_inbox_only = !state.notify_inbox_only,
         ))
+        .children(state.accounts.iter().map(|account| {
+            settings_account_mute_checkbox(
+                state_entity,
+                account,
+                state.notify_muted_accounts.contains(&account.id),
+                colors.on_subtle,
+            )
+        }))
         .child(
             div()
                 .flex()
@@ -1092,6 +1100,56 @@ pub(crate) fn settings_general_body(
                     move |_, _, app_cx| start_native_logout(&state_entity, app_cx)
                 }),
         )
+}
+
+/// "Mute notifications" for one account: no desktop notifications and no
+/// contribution to the unread badge.
+fn settings_account_mute_checkbox(
+    state_entity: &Entity<NativeAppState>,
+    account: &Account,
+    muted: bool,
+    subtle_color: Hsla,
+) -> gpui::Div {
+    let state_entity = state_entity.clone();
+    let account_id = account.id.clone();
+    div()
+        .flex()
+        .items_start()
+        .gap(px(8.0))
+        .child(
+            Checkbox::new(SharedString::from(format!(
+                "settings-notify-mute-{}",
+                account.id
+            )))
+            .state(if muted {
+                CheckboxState::Checked
+            } else {
+                CheckboxState::Unchecked
+            })
+            .on_click(move |_, _, _, app_cx| {
+                let account_id = account_id.clone();
+                update_native_preferences(&state_entity, app_cx, move |state| {
+                    toggle_notify_mute(state, &account_id)
+                });
+            }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(format!("Mute notifications for {}", account.email))
+                .child(
+                    div()
+                        .text_color(subtle_color)
+                        .child("No new-mail notifications or unread badge from this account."),
+                ),
+        )
+}
+
+pub(crate) fn toggle_notify_mute(state: &mut NativeAppState, account_id: &str) {
+    if !state.notify_muted_accounts.remove(account_id) {
+        state.notify_muted_accounts.insert(account_id.to_string());
+    }
 }
 
 fn settings_preference_checkbox(

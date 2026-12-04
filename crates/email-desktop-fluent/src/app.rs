@@ -51,6 +51,7 @@ impl EmailDesktopApp {
             |app: gpui::WeakEntity<Self>, async_cx: &mut gpui::AsyncApp| {
                 let mut async_cx = async_cx.clone();
                 async move {
+                    let mut notification_sink = OsNotificationSink::default();
                     loop {
                         async_cx
                             .background_executor()
@@ -80,13 +81,16 @@ impl EmailDesktopApp {
                             });
                         }
                         let _ = app.update(&mut async_cx, |app, cx| {
-                            let raised = app.state.update(cx, |state, _| {
-                                std::mem::take(&mut state.outgoing_notifications)
+                            let (raised, unread) = app.state.update(cx, |state, _| {
+                                (
+                                    std::mem::take(&mut state.outgoing_notifications),
+                                    total_unread_count(state),
+                                )
                             });
-                            for notification in raised {
-                                if let Err(err) = show_desktop_notification(&notification) {
-                                    tracing::warn!("desktop notification failed: {err:#}");
-                                }
+                            dispatch_notifications(&mut notification_sink, raised, unread);
+                            for message_id in take_clicked_notifications() {
+                                cx.activate(true);
+                                start_full_message_load(&app.state, &message_id, cx);
                             }
                         });
                         if let Ok(Some(mutation)) =
