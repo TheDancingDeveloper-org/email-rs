@@ -1350,18 +1350,27 @@ pub(crate) fn start_full_message_load(
             let mut async_cx = async_cx.clone();
             async move {
                 let result = task.await;
-                state_entity.update(&mut async_cx, |state, cx| {
-                    match result {
+                let load_invitation = state_entity.update(&mut async_cx, |state, cx| {
+                    let load_invitation = match result {
                         Ok(loaded) => {
-                            apply_loaded_full_message(state, request, &message_id, loaded);
+                            let has_calendar = message_has_calendar_part(&loaded.message);
+                            apply_loaded_full_message(state, request, &message_id, loaded)
+                                && has_calendar
                         }
                         Err(err) => {
                             reject_full_message_load(state, request, &message_id, err);
+                            false
                         }
-                    }
+                    };
                     sync_window_title(state, cx);
                     cx.notify();
+                    load_invitation
                 });
+                if load_invitation {
+                    async_cx.update(|app_cx| {
+                        start_invitation_load(&state_entity, &message_id, app_cx);
+                    });
+                }
             }
         })
         .detach();
@@ -1384,6 +1393,7 @@ pub(crate) fn begin_full_message_load(
     state.selected_full_message = None;
     state.selected_message_labels.clear();
     state.selected_message_labels_resource.reset();
+    state.selected_invitation = None;
     state.attachment_busy = false;
     state.attachment_notice = None;
     state.attachment_error = None;

@@ -254,12 +254,14 @@ pub(crate) fn start_account_discovery(
         });
         return;
     }
-    modal_entity.update(app_cx, |modal, cx| {
+    let wizard = modal_entity.update(app_cx, |modal, cx| {
         modal.discovering = true;
         modal.status = None;
         cx.notify();
+        modal.mode == AccountSetupMode::Choice
     });
     let base_url = state_entity.read(app_cx).api_base_url.clone();
+    let wizard_email = email.clone();
     let task = app_cx.background_executor().spawn(async move {
         let client = EmailClient::new(&base_url)?;
         client
@@ -268,21 +270,35 @@ pub(crate) fn start_account_discovery(
             .map_err(anyhow::Error::from)
     });
     let modal_entity = modal_entity.clone();
+    let state_entity = state_entity.clone();
     app_cx
         .spawn(move |async_cx: &mut gpui::AsyncApp| {
             let mut async_cx = async_cx.clone();
             async move {
                 let result = task.await;
-                modal_entity.update(&mut async_cx, |modal, cx| {
+                let oauth = modal_entity.update(&mut async_cx, |modal, cx| {
                     modal.discovering = false;
-                    match result {
-                        Ok(response) => apply_account_discovery(modal, &response, cx),
-                        Err(error) => {
-                            modal.status = Some((format!("Discovery failed: {error}"), false))
+                    let oauth = match result {
+                        Ok(response) if wizard => {
+                            apply_discovery_wizard(modal, &wizard_email, &response, cx)
                         }
-                    }
+                        Ok(response) => {
+                            apply_account_discovery(modal, &response, cx);
+                            None
+                        }
+                        Err(error) => {
+                            modal.status = Some((format!("Discovery failed: {error}"), false));
+                            None
+                        }
+                    };
                     cx.notify();
+                    oauth
                 });
+                if let Some(provider) = oauth {
+                    async_cx.update(|app_cx| {
+                        start_account_setup_oauth(&state_entity, &modal_entity, provider, app_cx);
+                    });
+                }
             }
         })
         .detach();
@@ -447,6 +463,7 @@ pub(crate) fn apply_account_create_reload(state: &mut NativeAppState, mut loaded
     let selected_message_resource = state.selected_message_resource.clone();
     let selected_message_labels = state.selected_message_labels.clone();
     let selected_message_labels_resource = state.selected_message_labels_resource.clone();
+    let selected_invitation = state.selected_invitation.clone();
     let selected_event = state.selected_event.clone();
     let calendar_week_start = state.calendar_week_start;
     let calendar_events = state.calendar_events.clone();
@@ -475,6 +492,7 @@ pub(crate) fn apply_account_create_reload(state: &mut NativeAppState, mut loaded
         loaded.selected_message_resource = selected_message_resource;
         loaded.selected_message_labels = selected_message_labels;
         loaded.selected_message_labels_resource = selected_message_labels_resource;
+        loaded.selected_invitation = selected_invitation;
         loaded.selected_event = selected_event;
         loaded.calendar_week_start = calendar_week_start;
         loaded.calendar_events = calendar_events;
@@ -752,6 +770,76 @@ pub(crate) fn parse_account_setup_port(
     Ok(port)
 }
 
+/// Where the email-first wizard goes after server autodiscovery (#64).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DiscoveryRoute {
+    /// A Google or Microsoft mailbox: hand off to browser OAuth.
+    OAuth(AccountSetupProvider),
+    /// A basic IMAP/SMTP account with usable discovered settings.
+    Basic,
+    /// Nothing usable was discovered: the manual form, empty.
+    Manual,
+}
+
+pub(crate) fn discovered_oauth_provider(provider_type: &str) -> Option<AccountSetupProvider> {
+    match provider_type.trim().to_ascii_lowercase().as_str() {
+        "gmail" | "google" => Some(AccountSetupProvider::Gmail),
+        "microsoft365" | "microsoft" | "outlook" | "office365" => {
+            Some(AccountSetupProvider::Microsoft)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn discovery_route(response: &email_client::DiscoveryResponse) -> DiscoveryRoute {
+    if let Some(provider) = response
+        .candidates
+        .iter()
+        .find_map(|candidate| discovered_oauth_provider(&candidate.provider_type))
+    {
+        return DiscoveryRoute::OAuth(provider);
+    }
+    if response.candidates.iter().any(|candidate| {
+        discovered_imap_security(&candidate.imap.security).is_some()
+            && discovered_smtp_security(&candidate.smtp.security).is_some()
+    }) {
+        DiscoveryRoute::Basic
+    } else {
+        DiscoveryRoute::Manual
+    }
+}
+
+/// Apply a wizard discovery result to the modal. Returns the provider to
+/// hand off to OAuth, if any; otherwise the modal is now on the manual
+/// IMAP/SMTP form, pre-filled where discovery found settings.
+pub(crate) fn apply_discovery_wizard(
+    modal: &mut AccountSetupModal,
+    email: &str,
+    response: &email_client::DiscoveryResponse,
+    cx: &mut Context<AccountSetupModal>,
+) -> Option<AccountSetupProvider> {
+    match discovery_route(response) {
+        DiscoveryRoute::OAuth(provider) => {
+            modal.status = Some((
+                format!(
+                    "{email} is a {} account; continuing with browser sign-in.",
+                    provider.label()
+                ),
+                true,
+            ));
+            Some(provider)
+        }
+        DiscoveryRoute::Basic | DiscoveryRoute::Manual => {
+            modal.show_mode(AccountSetupMode::ManualImap, cx);
+            modal
+                .email_input
+                .update(cx, |input, cx| input.set_value(email, cx));
+            apply_account_discovery(modal, response, cx);
+            None
+        }
+    }
+}
+
 fn apply_account_discovery(
     modal: &mut AccountSetupModal,
     response: &email_client::DiscoveryResponse,
@@ -794,6 +882,110 @@ fn apply_account_discovery(
 mod discovery_tests {
     use super::*;
     use email_client::{AccountCandidate, DiscoveryResponse, MailEndpoint};
+
+    fn endpoint_candidate(provider_type: &str, security: &str) -> AccountCandidate {
+        AccountCandidate {
+            provider_type: provider_type.into(),
+            imap: MailEndpoint {
+                host: "imap.example.test".into(),
+                port: 993,
+                security: security.into(),
+            },
+            smtp: MailEndpoint {
+                host: "smtp.example.test".into(),
+                port: 465,
+                security: security.into(),
+            },
+            source: "test".into(),
+        }
+    }
+
+    fn response(candidates: Vec<AccountCandidate>) -> DiscoveryResponse {
+        DiscoveryResponse {
+            email: "me@example.test".into(),
+            domain: "example.test".into(),
+            candidates,
+        }
+    }
+
+    #[test]
+    fn discovery_route_prefers_oauth_providers() {
+        assert_eq!(
+            discovery_route(&response(vec![endpoint_candidate("gmail", "ssl")])),
+            DiscoveryRoute::OAuth(AccountSetupProvider::Gmail)
+        );
+        assert_eq!(
+            discovery_route(&response(vec![
+                endpoint_candidate("imap", "ssl"),
+                endpoint_candidate("microsoft365", "ssl"),
+            ])),
+            DiscoveryRoute::OAuth(AccountSetupProvider::Microsoft)
+        );
+        assert_eq!(
+            discovery_route(&response(vec![endpoint_candidate("imap", "ssl")])),
+            DiscoveryRoute::Basic
+        );
+        assert_eq!(
+            discovery_route(&response(vec![endpoint_candidate("imap", "plain")])),
+            DiscoveryRoute::Manual
+        );
+        assert_eq!(discovery_route(&response(vec![])), DiscoveryRoute::Manual);
+    }
+
+    #[gpui::test]
+    fn wizard_hands_off_oauth_accounts(cx: &mut gpui::TestAppContext) {
+        fluent_test_utils::init_fluent_test(cx);
+        let state = cx.new(|_| NativeAppState::default());
+        let modal = cx.new(|cx| AccountSetupModal::new(cx, state));
+        modal.update(cx, |modal, cx| {
+            let provider = apply_discovery_wizard(
+                modal,
+                "me@gmail.com",
+                &response(vec![endpoint_candidate("gmail", "ssl")]),
+                cx,
+            );
+            assert_eq!(provider, Some(AccountSetupProvider::Gmail));
+            assert_eq!(modal.mode, AccountSetupMode::Choice);
+            assert!(modal.status.as_ref().unwrap().1);
+        });
+    }
+
+    #[gpui::test]
+    fn wizard_prefills_basic_accounts(cx: &mut gpui::TestAppContext) {
+        fluent_test_utils::init_fluent_test(cx);
+        let state = cx.new(|_| NativeAppState::default());
+        let modal = cx.new(|cx| AccountSetupModal::new(cx, state));
+        modal.update(cx, |modal, cx| {
+            let provider = apply_discovery_wizard(
+                modal,
+                "me@example.test",
+                &response(vec![endpoint_candidate("imap", "ssl")]),
+                cx,
+            );
+            assert_eq!(provider, None);
+            assert_eq!(modal.mode, AccountSetupMode::ManualImap);
+            assert_eq!(modal.email_input.read(cx).text(), "me@example.test");
+            assert_eq!(modal.imap_host_input.read(cx).text(), "imap.example.test");
+            assert_eq!(modal.smtp_port_input.read(cx).text(), "465");
+            assert_eq!(modal.imap_use_ssl, Some(true));
+            assert_eq!(modal.smtp_security, Some("implicit"));
+        });
+    }
+
+    #[gpui::test]
+    fn wizard_falls_back_to_manual_form(cx: &mut gpui::TestAppContext) {
+        fluent_test_utils::init_fluent_test(cx);
+        let state = cx.new(|_| NativeAppState::default());
+        let modal = cx.new(|cx| AccountSetupModal::new(cx, state));
+        modal.update(cx, |modal, cx| {
+            let provider = apply_discovery_wizard(modal, "me@example.test", &response(vec![]), cx);
+            assert_eq!(provider, None);
+            assert_eq!(modal.mode, AccountSetupMode::ManualImap);
+            assert_eq!(modal.email_input.read(cx).text(), "me@example.test");
+            assert_eq!(modal.imap_host_input.read(cx).text(), "");
+            assert!(!modal.status.as_ref().unwrap().1);
+        });
+    }
 
     #[gpui::test]
     fn discovery_fills_implicit_tls_imap_candidates(cx: &mut gpui::TestAppContext) {
