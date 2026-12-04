@@ -17,7 +17,7 @@ impl SidebarPlaceholder {
             let state = state.clone();
             move |_| {
                 Searchbox::new()
-                    .placeholder("Search mail")
+                    .placeholder(t(Msg::SearchMail))
                     .on_change({
                         let state = state.clone();
                         move |query, app_cx| {
@@ -167,7 +167,7 @@ impl Render for SidebarPlaceholder {
                 cx,
             ));
         } else if state.accounts.is_empty() {
-            account_list = account_list.child(empty_sidebar_text("No accounts configured", cx));
+            account_list = account_list.child(empty_sidebar_text(t(Msg::NoAccounts), cx));
         }
 
         let unread = total_unread_count(&state);
@@ -234,7 +234,7 @@ impl Render for SidebarPlaceholder {
                             .text_size(px(typography.subtitle.size))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.on_neutral)
-                            .child("Mail"),
+                            .child(t(Msg::Mail)),
                     )
                     .child(
                         div()
@@ -268,7 +268,7 @@ impl Render for SidebarPlaceholder {
                                     start_new_compose(&state_entity, app_cx);
                                 }
                             })
-                            .child("Compose"),
+                            .child(t(Msg::Compose)),
                     ),
             )
             .when(sync_status_visible(&state.sync), |sidebar| {
@@ -285,20 +285,20 @@ impl Render for SidebarPlaceholder {
                     .flex()
                     .flex_col()
                     .gap(px(10.0))
-                    .child(section_label("Smart folders", cx))
+                    .child(section_label(t(Msg::SmartFolders), cx))
                     .child(smart_folder_rows(&self.state, &state, cx))
-                    .child(section_label("Accounts", cx))
+                    .child(section_label(t(Msg::Accounts), cx))
                     .child(account_list)
                     .child(
                         Button::new("sidebar-add-account")
-                            .label("Add account")
+                            .label(t(Msg::AddAccount))
                             .appearance(ButtonAppearance::Subtle)
                             .size(ButtonSize::Compact)
                             .on_click(|_, _, app_cx| {
                                 app_cx.dispatch_action(&OpenAccountSetup);
                             }),
                     )
-                    .child(section_label("Labels", cx))
+                    .child(section_label(t(Msg::Labels), cx))
                     .child(label_rows(
                         &self.state,
                         &state,
@@ -319,7 +319,7 @@ impl Render for SidebarPlaceholder {
 }
 
 pub(crate) fn section_label(
-    label: &'static str,
+    label: impl Into<SharedString>,
     cx: &mut Context<SidebarPlaceholder>,
 ) -> gpui::Div {
     let theme = cx.theme();
@@ -330,7 +330,7 @@ pub(crate) fn section_label(
         .text_size(px(theme.typography.caption.size))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.colors.on_subtle)
-        .child(label)
+        .child(label.into())
 }
 
 pub(crate) fn account_tree_header(
@@ -390,7 +390,7 @@ pub(crate) fn account_tree_header(
 }
 
 pub(crate) fn empty_sidebar_text(
-    message: &'static str,
+    message: impl Into<SharedString>,
     cx: &mut Context<SidebarPlaceholder>,
 ) -> gpui::Div {
     let theme = cx.theme();
@@ -399,7 +399,7 @@ pub(crate) fn empty_sidebar_text(
         .py(px(6.0))
         .text_size(px(theme.typography.body.size))
         .text_color(theme.colors.on_subtle)
-        .child(message)
+        .child(message.into())
 }
 
 pub(crate) fn sidebar_loading_accounts(
@@ -419,7 +419,7 @@ pub(crate) fn sidebar_loading_accounts(
             div()
                 .text_size(px(typography.body.size))
                 .text_color(colors.on_subtle)
-                .child("Loading accounts..."),
+                .child(t(Msg::LoadingAccounts)),
         );
 
     for width in [0.82, 0.64, 0.74] {
@@ -541,7 +541,7 @@ pub(crate) fn sidebar_footer(
                 .flex_col()
                 .gap(px(2.0))
                 .child(
-                    nav_item("Mail", state.selected_view == SelectedView::Mail, cx)
+                    nav_item(t(Msg::Mail), state.selected_view == SelectedView::Mail, cx)
                         .id("nav-mail")
                         .cursor_pointer()
                         .on_click({
@@ -556,7 +556,7 @@ pub(crate) fn sidebar_footer(
                 )
                 .child(
                     nav_item(
-                        "Calendar",
+                        t(Msg::Calendar),
                         state.selected_view == SelectedView::Calendar,
                         cx,
                     )
@@ -638,7 +638,7 @@ pub(crate) fn sidebar_footer(
         )
         .child(
             Button::new("sidebar-settings")
-                .label("Settings")
+                .label(t(Msg::Settings))
                 .appearance(ButtonAppearance::Subtle)
                 .size(ButtonSize::Compact)
                 .on_click(|_, _, app_cx| {
@@ -700,7 +700,7 @@ pub(crate) fn label_rows(
     cx: &mut Context<SidebarPlaceholder>,
 ) -> gpui::Div {
     if state.labels.is_empty() {
-        return empty_sidebar_text("No labels loaded", cx);
+        return empty_sidebar_text(t(Msg::NoLabels), cx);
     }
 
     let focus_ring = cx.theme().colors.accent;
@@ -957,7 +957,7 @@ pub(crate) fn folder_indent(folder: &Folder) -> usize {
 }
 
 pub(crate) fn nav_item(
-    label: &'static str,
+    label: impl Into<SharedString>,
     selected: bool,
     cx: &mut Context<SidebarPlaceholder>,
 ) -> gpui::Div {
@@ -992,5 +992,5 @@ pub(crate) fn nav_item(
                     colors.panel_bg
                 }),
         )
-        .child(label)
+        .child(label.into())
 }

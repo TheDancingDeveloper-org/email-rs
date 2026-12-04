@@ -14,8 +14,12 @@ impl NativeAuthModal {
     pub(crate) fn new(cx: &mut Context<Self>, state: Entity<NativeAppState>) -> Self {
         Self {
             state,
-            username: cx.new(|_| TextInput::new().placeholder("Username")),
-            password: cx.new(|_| TextInput::new().placeholder("Password").masked(true)),
+            username: cx.new(|_| TextInput::new().placeholder(t(Msg::UsernameLabel))),
+            password: cx.new(|_| {
+                TextInput::new()
+                    .placeholder(t(Msg::PasswordLabel))
+                    .masked(true)
+            }),
             setup: false,
             busy: false,
             error: None,
@@ -52,11 +56,11 @@ impl Render for NativeAuthModal {
                         div()
                             .text_size(px(22.0))
                             .font_weight(FontWeight::BOLD)
-                            .child(if self.setup {
-                                "Set up email-rs"
+                            .child(t(if self.setup {
+                                Msg::FirstRunTitle
                             } else {
-                                "Sign in to email-rs"
-                            }),
+                                Msg::SignInTitle
+                            })),
                     )
                     .child(self.username.clone())
                     .child(self.password.clone())
@@ -65,13 +69,13 @@ impl Render for NativeAuthModal {
                     })
                     .child(
                         Button::new("native-auth-submit")
-                            .label(if self.busy {
-                                "Working..."
+                            .label(t(if self.busy {
+                                Msg::Working
                             } else if self.setup {
-                                "Create user"
+                                Msg::CreateUser
                             } else {
-                                "Sign in"
-                            })
+                                Msg::SignIn
+                            }))
                             .appearance(ButtonAppearance::Accent)
                             .disabled(self.busy)
                             .on_click(move |_, _, app_cx| {
@@ -80,11 +84,11 @@ impl Render for NativeAuthModal {
                     )
                     .child(
                         Button::new("native-auth-toggle")
-                            .label(if self.setup {
-                                "I already have a user"
+                            .label(t(if self.setup {
+                                Msg::HaveUser
                             } else {
-                                "First-run setup"
-                            })
+                                Msg::FirstRunSetup
+                            }))
                             .appearance(ButtonAppearance::Subtle)
                             .disabled(self.busy)
                             .on_click(cx.listener(|modal, _, _, cx| {
@@ -115,7 +119,7 @@ pub(crate) fn start_native_auth(
     if username.is_empty() || password.is_empty() {
         modal.update(app_cx, |modal, cx| {
             modal.busy = false;
-            modal.error = Some("Username and password are required".into());
+            modal.error = Some(t(Msg::CredentialsRequired));
             cx.notify();
         });
         return;

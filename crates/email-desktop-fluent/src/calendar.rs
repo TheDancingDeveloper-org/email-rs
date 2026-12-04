@@ -1189,22 +1189,17 @@ pub(crate) fn timed_event_day_minutes(event: &CalendarEvent, day: NaiveDate) -> 
 }
 
 pub(crate) fn calendar_hour_label(hour: u32) -> String {
-    match hour {
-        0 => "12 AM".to_string(),
-        1..=11 => format!("{hour} AM"),
-        12 => "12 PM".to_string(),
-        _ => format!("{} PM", hour - 12),
-    }
+    current_locale().hour_label(hour)
 }
 
 pub(crate) fn calendar_time_label(value: &chrono::DateTime<Utc>) -> String {
-    value.with_timezone(&Local).format("%-I:%M %p").to_string()
+    current_locale().time(&value.with_timezone(&Local))
 }
 
 pub(crate) fn compact_date_label(value: Option<&str>) -> Option<String> {
     let value = value.map(str::trim).filter(|value| !value.is_empty())?;
     chrono::DateTime::parse_from_rfc3339(value)
-        .map(|parsed| parsed.with_timezone(&Local).format("%b %-d").to_string())
+        .map(|parsed| current_locale().short_date(&parsed.with_timezone(&Local)))
         .ok()
         .or_else(|| Some(value.to_string()))
 }
@@ -1212,20 +1207,15 @@ pub(crate) fn compact_date_label(value: Option<&str>) -> Option<String> {
 pub(crate) fn calendar_search_result_time_label(event: &CalendarSearchResult) -> String {
     let parsed = chrono::DateTime::parse_from_rfc3339(&event.start_at);
     match parsed {
-        Ok(start) if event.is_all_day => {
-            start.with_timezone(&Local).format("%b %-d, %Y").to_string()
-        }
-        Ok(start) => start
-            .with_timezone(&Local)
-            .format("%b %-d, %-I:%M %p")
-            .to_string(),
+        Ok(start) if event.is_all_day => current_locale().date(&start.with_timezone(&Local)),
+        Ok(start) => current_locale().date_time(&start.with_timezone(&Local)),
         Err(_) => event.start_at.clone(),
     }
 }
 
 pub(crate) fn calendar_event_time_label(event: &CalendarEvent) -> String {
     if event.is_all_day {
-        "All day".to_string()
+        t(Msg::AllDay)
     } else {
         format!(
             "{} - {}",
@@ -1237,28 +1227,18 @@ pub(crate) fn calendar_event_time_label(event: &CalendarEvent) -> String {
 
 pub(crate) fn calendar_event_detail_time(event: &CalendarEvent) -> String {
     if event.is_all_day {
-        return event
-            .start_at
-            .with_timezone(&Local)
-            .format("%A, %B %-d, %Y")
-            .to_string();
+        return current_locale().long_date(&event.start_at.with_timezone(&Local));
     }
 
+    let locale = current_locale();
     let start = event.start_at.with_timezone(&Local);
     let end = event.end_at.with_timezone(&Local);
-    if start.date_naive() == end.date_naive() {
-        format!(
-            "{} - {}",
-            start.format("%a, %b %-d, %-I:%M %p"),
-            end.format("%-I:%M %p")
-        )
+    let end_text = if start.date_naive() == end.date_naive() {
+        locale.time(&end)
     } else {
-        format!(
-            "{} - {}",
-            start.format("%a, %b %-d, %-I:%M %p"),
-            end.format("%a, %b %-d, %-I:%M %p")
-        )
-    }
+        locale.weekday_date_time(&end)
+    };
+    format!("{} - {end_text}", locale.weekday_date_time(&start))
 }
 
 pub(crate) fn calendar_attendee_label(attendee: &email_types::Attendee) -> String {
@@ -1327,12 +1307,7 @@ pub(crate) fn calendar_link_sender(link: &EventLink) -> String {
 pub(crate) fn calendar_link_date_label(date: Option<&str>) -> Option<String> {
     let date = date.map(str::trim).filter(|date| !date.is_empty())?;
     chrono::DateTime::parse_from_rfc3339(date)
-        .map(|parsed| {
-            parsed
-                .with_timezone(&Local)
-                .format("%b %-d, %Y")
-                .to_string()
-        })
+        .map(|parsed| current_locale().date(&parsed.with_timezone(&Local)))
         .ok()
         .or_else(|| Some(date.to_string()))
 }
