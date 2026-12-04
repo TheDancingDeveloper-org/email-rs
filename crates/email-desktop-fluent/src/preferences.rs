@@ -108,6 +108,14 @@ pub(crate) fn parse_native_preferences(raw: &str) -> NativePreferences {
             "conversation_view" => preferences.conversation_view = parse_bool(value),
             "notifications_enabled" => preferences.notifications_enabled = parse_bool(value),
             "notify_inbox_only" => preferences.notify_inbox_only = parse_bool(value),
+            "notify_muted_accounts" => {
+                preferences.notify_muted_accounts = value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
             other => {
                 if let Some(id) = other.strip_prefix("key.") {
                     let keystroke = value.trim();
@@ -125,7 +133,7 @@ pub(crate) fn parse_native_preferences(raw: &str) -> NativePreferences {
 
 pub(crate) fn serialize_native_preferences(preferences: &NativePreferences) -> String {
     let mut out = format!(
-        "theme={}\ndensity={}\nemail_sidebar_w={}\nemail_msglist_w={}\nremote_image_allowlist={}\nundo_window_secs={}\nmark_read_delay_secs={}\nreply_all_default={}\nconversation_view={}\nnotifications_enabled={}\nnotify_inbox_only={}\n",
+        "theme={}\ndensity={}\nemail_sidebar_w={}\nemail_msglist_w={}\nremote_image_allowlist={}\nundo_window_secs={}\nmark_read_delay_secs={}\nreply_all_default={}\nconversation_view={}\nnotifications_enabled={}\nnotify_inbox_only={}\nnotify_muted_accounts={}\n",
         preferences.theme.as_str(),
         preferences.density_level.min(8),
         preferences.layout.sidebar_width,
@@ -141,7 +149,13 @@ pub(crate) fn serialize_native_preferences(preferences: &NativePreferences) -> S
         preferences.reply_all_default,
         preferences.conversation_view,
         preferences.notifications_enabled,
-        preferences.notify_inbox_only
+        preferences.notify_inbox_only,
+        preferences
+            .notify_muted_accounts
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(",")
     );
     for (id, keystroke) in &preferences.key_overrides {
         out.push_str(&format!("key.{id}={keystroke}\n"));

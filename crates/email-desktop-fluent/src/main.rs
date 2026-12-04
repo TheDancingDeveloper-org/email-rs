@@ -18,6 +18,7 @@ mod mail_behavior;
 mod message_actions;
 mod message_list;
 mod message_move;
+mod notifications;
 mod palette;
 mod preferences;
 mod prelude;
@@ -71,6 +72,8 @@ use message_actions::*;
 use message_list::*;
 #[allow(unused_imports)]
 use message_move::*;
+#[allow(unused_imports)]
+use notifications::*;
 #[allow(unused_imports)]
 use palette::*;
 #[allow(unused_imports)]

@@ -1,5 +1,4 @@
 use crate::prelude::*;
-use crate::*;
 
 pub(crate) fn open_url_in_browser(url: &str) -> Result<()> {
     #[cfg(target_os = "windows")]
@@ -66,36 +65,4 @@ pub(crate) fn open_path_with_system(path: &Path) -> Result<()> {
 
     #[allow(unreachable_code)]
     Err(anyhow!("opening files is not supported on this platform"))
-}
-
-/// Raises a desktop notification through the platform's notifier.
-pub(crate) fn show_desktop_notification(notification: &DesktopNotification) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        let script = format!(
-            "display notification {:?} with title {:?}",
-            notification.body, notification.title
-        );
-        Command::new("osascript")
-            .args(["-e", &script])
-            .spawn()
-            .context("launch osascript")?;
-        return Ok(());
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Command::new("notify-send")
-            .args(["--app-name=email-rs", "--"])
-            .arg(&notification.title)
-            .arg(&notification.body)
-            .spawn()
-            .context("launch notify-send")?;
-        return Ok(());
-    }
-
-    #[allow(unreachable_code)]
-    Err(anyhow!(
-        "desktop notifications are not supported on this platform"
-    ))
 }

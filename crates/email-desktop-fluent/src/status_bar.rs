@@ -79,12 +79,7 @@ pub(crate) fn resource_summary<T>(resource: &AsyncResource<Vec<T>, String>, labe
 }
 
 pub(crate) fn total_unread_count(state: &NativeAppState) -> i64 {
-    state
-        .folders_by_account
-        .values()
-        .flat_map(|folders| folders.iter())
-        .map(|folder| folder.unread_count.max(0))
-        .sum()
+    unread_badge_count(&state.folders_by_account, &state.notify_muted_accounts)
 }
 
 pub(crate) fn native_window_title(state: &NativeAppState) -> String {

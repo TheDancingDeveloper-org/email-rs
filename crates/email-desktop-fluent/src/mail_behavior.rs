@@ -165,6 +165,9 @@ pub(crate) fn reply_recipients(
 pub(crate) struct DesktopNotification {
     pub(crate) title: String,
     pub(crate) body: String,
+    /// The message to open when the notification is clicked.
+    pub(crate) message_id: String,
+    pub(crate) account_id: String,
 }
 
 /// Notifications for unread messages that appeared between two loads of the
@@ -174,6 +177,7 @@ pub(crate) fn new_mail_notifications(
     next: &[Message],
     enabled: bool,
     inbox_only: bool,
+    muted_accounts: &BTreeSet<String>,
     folders_by_account: &BTreeMap<String, Vec<Folder>>,
 ) -> Vec<DesktopNotification> {
     if !enabled || previous.is_empty() {
@@ -183,6 +187,7 @@ pub(crate) fn new_mail_notifications(
     next.iter()
         .filter(|message| !message.is_read && !message.is_draft)
         .filter(|message| !known.contains(message.id.as_str()))
+        .filter(|message| !muted_accounts.contains(&message.account_id))
         .filter(|message| {
             !inbox_only
                 || folders_by_account
@@ -203,6 +208,8 @@ pub(crate) fn new_mail_notifications(
                 .clone()
                 .filter(|subject| !subject.trim().is_empty())
                 .unwrap_or_else(|| "(no subject)".to_string()),
+            message_id: message.id.clone(),
+            account_id: message.account_id.clone(),
         })
         .collect()
 }
@@ -345,6 +352,7 @@ mod tests {
     #[test]
     fn notifications_follow_the_rules() {
         let folders = folders();
+        let none = BTreeSet::new();
         let before = vec![message("a", "inbox", true)];
         let after = vec![
             message("a", "inbox", true),
@@ -353,22 +361,27 @@ mod tests {
             message("d", "inbox", true),
         ];
         // Master switch off.
-        assert!(new_mail_notifications(&before, &after, false, true, &folders).is_empty());
+        assert!(new_mail_notifications(&before, &after, false, true, &none, &folders).is_empty());
         // Inbox only: just the unread inbox arrival.
-        let only_inbox = new_mail_notifications(&before, &after, true, true, &folders);
+        let only_inbox = new_mail_notifications(&before, &after, true, true, &none, &folders);
         assert_eq!(
             only_inbox,
             vec![DesktopNotification {
                 title: "Ann".into(),
-                body: "subject b".into()
+                body: "subject b".into(),
+                message_id: "b".into(),
+                account_id: "acc".into(),
             }]
         );
         // All folders: both unread arrivals, read ones never notify.
         assert_eq!(
-            new_mail_notifications(&before, &after, true, false, &folders).len(),
+            new_mail_notifications(&before, &after, true, false, &none, &folders).len(),
             2
         );
         // First load (nothing known yet) never floods.
-        assert!(new_mail_notifications(&[], &after, true, false, &folders).is_empty());
+        assert!(new_mail_notifications(&[], &after, true, false, &none, &folders).is_empty());
+        // A muted account never notifies, whatever the folder.
+        let muted = BTreeSet::from(["acc".to_string()]);
+        assert!(new_mail_notifications(&before, &after, true, false, &muted, &folders).is_empty());
     }
 }
