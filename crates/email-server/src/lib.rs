@@ -4,6 +4,7 @@ pub mod auth;
 pub mod calendar;
 pub mod clean;
 pub mod config;
+pub mod contacts;
 pub mod credentials;
 pub mod db;
 pub mod error;

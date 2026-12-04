@@ -10,13 +10,14 @@ use utoipa::{Modify, OpenApi, PartialSchema, ToSchema};
 use email_types::{
     Account, AccountSettings, AddLinkBody, AddLinkResponse, AuthCredentials, AuthIdentity,
     AuthSession, AuthenticationResultStatus, AuthorizeResponse, BulkRequest, BulkResponse,
-    CalendarEvent, CancelOutboxResponse, Contact, CreateAccount, CreateFolder, CreateIdentity,
-    CreateLabelBody, CreateRuleBody, CreateWebhook, DraftRequest, DraftResponse, EventLink, Folder,
-    FullMessage, Identity, Label, ListUnsubscribe, Message, MessageAttachment,
-    MessageAuthenticationResults, MoveMessageRequest, MoveMessageResponse, OutboxItem, PatchFolder,
-    PatchMessageRequest, RenameFolder, RuleDto, SearchResponse, SendRequest, SendResponse,
-    SnoozeRequest, StatusResponse, SuggestResponse, UpdateAccount, UpdateIdentity, UpdateLabelBody,
-    UpdateRuleBody, UpdateWebhook, VacationSettings, VacationStatus, Webhook,
+    CalendarEvent, CancelOutboxResponse, Contact, ContactSyncRequest, ContactSyncResult,
+    CreateAccount, CreateFolder, CreateIdentity, CreateLabelBody, CreateRuleBody, CreateWebhook,
+    DraftRequest, DraftResponse, EventLink, Folder, FullMessage, Identity, Label, ListUnsubscribe,
+    Message, MessageAttachment, MessageAuthenticationResults, MoveMessageRequest,
+    MoveMessageResponse, OutboxItem, PatchFolder, PatchMessageRequest, RenameFolder, RuleDto,
+    SearchResponse, SendRequest, SendResponse, SnoozeRequest, StatusResponse, SuggestResponse,
+    UpdateAccount, UpdateIdentity, UpdateLabelBody, UpdateRuleBody, UpdateWebhook,
+    VacationSettings, VacationStatus, Webhook,
 };
 
 use super::discovery::{DiscoveryRequest, DiscoveryResponse};
@@ -516,6 +517,23 @@ fn doc_put_vacation() {}
 
 #[utoipa::path(
     post,
+    path = "/accounts/{id}/contacts/sync",
+    security(("bearerAuth" = [])),
+    params(("id" = String, Path)),
+    request_body = ContactSyncRequest,
+    responses(
+        (status = 200, body = ContactSyncResult),
+        (status = 400, body = ErrorResponse),
+        (status = 401, body = ErrorResponse),
+        (status = 404, body = ErrorResponse),
+        (status = 501, body = ErrorResponse),
+        (status = 502, body = ErrorResponse)
+    )
+)]
+fn doc_sync_contacts() {}
+
+#[utoipa::path(
+    post,
     path = "/messages/bulk",
     security(("bearerAuth" = ["mail.modify"])),
     request_body = BulkRequest,
@@ -779,6 +797,7 @@ fn doc_events() {}
         doc_report_not_spam,
         doc_get_vacation,
         doc_put_vacation,
+        doc_sync_contacts,
         doc_bulk_messages,
         doc_list_attachments,
         doc_download_attachment,
@@ -837,6 +856,8 @@ fn doc_events() {}
     ),
     components(schemas(
         ErrorResponse,
+        ContactSyncRequest,
+        ContactSyncResult,
         Invitation,
         InvitationAttendee,
         UnsubscribeResponse,

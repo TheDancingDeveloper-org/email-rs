@@ -518,7 +518,38 @@ fn migrations() -> Vec<Migration> {
             name: "account_smtp_security",
             apply: in_transaction!(run_account_smtp_security_migration),
         },
+        Migration {
+            version: 38,
+            name: "contacts",
+            apply: in_transaction!(run_contacts_migration),
+        },
     ]
+}
+
+/// Synced address-book entries (one row per contact email address) and the
+/// per-account CardDAV address-book URL.
+async fn run_contacts_migration(conn: &mut SqliteConnection) -> anyhow::Result<()> {
+    sqlx::query(
+        "CREATE TABLE contacts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            source TEXT NOT NULL CHECK (source IN ('carddav', 'google_people', 'microsoft_graph', 'manual')),
+            external_id TEXT NOT NULL,
+            email TEXT NOT NULL,
+            display_name TEXT,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (account_id, source, external_id, email)
+        )",
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("CREATE INDEX idx_contacts_email ON contacts(email COLLATE NOCASE)")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("ALTER TABLE accounts ADD COLUMN carddav_url TEXT")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 /// Per-account SMTP transport security (`implicit` or `starttls`). NULL on

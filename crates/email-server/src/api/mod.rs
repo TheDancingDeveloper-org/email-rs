@@ -13,6 +13,7 @@ pub mod accounts;
 pub mod auth;
 pub mod calendar;
 pub mod compose;
+pub mod contacts;
 pub mod discovery;
 pub mod events;
 pub mod folders;
@@ -69,6 +70,7 @@ pub const PRIVILEGED_ROUTE_INVENTORY: &[(&str, &str)] = &[
     ("POST", "/messages/{id}/not-spam"),
     ("GET", "/accounts/{id}/vacation"),
     ("PUT", "/accounts/{id}/vacation"),
+    ("POST", "/accounts/{id}/contacts/sync"),
     ("GET", "/messages/{id}/labels"),
     ("POST", "/messages/{id}/labels/{label_id}"),
     ("DELETE", "/messages/{id}/labels/{label_id}"),
@@ -241,6 +243,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/accounts/{id}/vacation",
             get(vacation::get_vacation).put(vacation::put_vacation),
+        )
+        .route(
+            "/accounts/{id}/contacts/sync",
+            post(contacts::sync_contacts),
         )
         .route("/messages/{id}/spam", post(messages::report_spam))
         .route("/messages/{id}/not-spam", post(messages::report_not_spam))
