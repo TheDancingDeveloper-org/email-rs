@@ -1285,6 +1285,7 @@ pub(crate) fn reading_placeholder(
                         ),
                 )
                 .child(reading_label_row(state_entity, state, &message_id, cx))
+                .children(reading_invite_card(state_entity, state, &message_id, cx))
                 .when_some(body_direction, |header, label| {
                     header.child(
                         div()

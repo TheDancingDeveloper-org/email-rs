@@ -13,6 +13,7 @@ mod compose_view;
 mod conversation;
 mod export;
 mod i18n;
+mod invite_card;
 mod mail_behavior;
 mod message_actions;
 mod message_list;
@@ -60,6 +61,8 @@ use conversation::*;
 #[allow(unused_imports)]
 use export::*;
 use i18n::*;
+#[allow(unused_imports)]
+use invite_card::*;
 #[allow(unused_imports)]
 use mail_behavior::*;
 #[allow(unused_imports)]

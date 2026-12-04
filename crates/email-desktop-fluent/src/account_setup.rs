@@ -338,6 +338,30 @@ pub(crate) fn account_setup_choice_body(
         .flex()
         .flex_col()
         .gap(px(12.0))
+        .child(account_setup_field("Email", modal.email_input.clone(), cx))
+        .child(
+            Button::new("account-setup-continue")
+                .label(if modal.discovering {
+                    "Finding your account..."
+                } else {
+                    "Continue"
+                })
+                .appearance(ButtonAppearance::Accent)
+                .disabled(busy || modal.discovering)
+                .on_click({
+                    let state_entity = state_entity.clone();
+                    let modal_entity = modal_entity.clone();
+                    move |_, _, app_cx| {
+                        start_account_discovery(&state_entity, &modal_entity, app_cx);
+                    }
+                }),
+        )
+        .child(
+            div()
+                .text_size(px(typography.caption.size))
+                .text_color(colors.on_subtle)
+                .child("Or choose a provider:"),
+        )
         .child(
             Button::new("account-setup-gmail")
                 .label(if gmail_loading {
@@ -345,7 +369,7 @@ pub(crate) fn account_setup_choice_body(
                 } else {
                     "Connect Gmail"
                 })
-                .appearance(ButtonAppearance::Accent)
+                .appearance(ButtonAppearance::Neutral)
                 .disabled(busy)
                 .on_click({
                     let state_entity = state_entity.clone();
