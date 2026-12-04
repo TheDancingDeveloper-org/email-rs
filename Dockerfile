@@ -20,10 +20,10 @@ COPY crates/email-types/ ./crates/email-types/
 ENV CARGO_HTTP_TIMEOUT=60 \
     CARGO_NET_RETRY=5
 # The server needs only email-types. Cargo resolves every workspace member, so
-# the desktop and UI crates would pull the large fluent-gpui and fluent2-egui
-# git dependencies. Drop those members and prune their entries from the lock
+# the desktop crate would pull the large fluent-gpui
+# git dependency. Drop those members and prune their entries from the lock
 # file (versions of the remaining packages are kept), then build --locked.
-RUN sed -i -e '/"crates\/email-client"/d' -e '/"crates\/email-desktop-fluent"/d' -e '/"crates\/email-ui"/d' Cargo.toml \
+RUN sed -i -e '/"crates\/email-client"/d' -e '/"crates\/email-desktop-fluent"/d' Cargo.toml \
     && cargo metadata --format-version 1 >/dev/null \
     && ! grep -q 'source = "git' Cargo.lock
 RUN CARGO_BUILD_JOBS=4 cargo build --release --locked -p email-server
