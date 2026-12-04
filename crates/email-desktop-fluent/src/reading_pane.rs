@@ -532,7 +532,7 @@ pub(crate) fn selected_sender(state: &NativeAppState) -> String {
                     .or_else(|| message.from_email.clone())
             })
         })
-        .unwrap_or_else(|| "Unknown sender".to_string())
+        .unwrap_or_else(|| t(Msg::UnknownSender))
 }
 
 pub(crate) fn selected_date(state: &NativeAppState) -> Option<String> {
@@ -1138,7 +1138,8 @@ pub(crate) fn reading_placeholder(
     let sender_warnings = selected_sender_warnings(state);
     let external_links = selected_external_links(state);
     let link_warnings = selected_link_warnings(state);
-    let date = selected_date(state).unwrap_or_else(|| "No date".to_string());
+    let date = header_date_label(selected_date(state).as_deref());
+    let body_direction = selected_body_meta(state).label();
     let summary = selected_summary(state);
     let is_flagged = state
         .selected_full_message
@@ -1284,6 +1285,15 @@ pub(crate) fn reading_placeholder(
                         ),
                 )
                 .child(reading_label_row(state_entity, state, &message_id, cx))
+                .when_some(body_direction, |header, label| {
+                    header.child(
+                        div()
+                            .pt(px(6.0))
+                            .text_size(px(typography.caption.size))
+                            .text_color(colors.on_subtle)
+                            .child(label),
+                    )
+                })
                 .when_some(trust_status, |header, status| {
                     header.child(
                         div()
@@ -1754,6 +1764,37 @@ pub(crate) fn reading_placeholder(
                     )
                 }),
         )
+}
+
+/// `dir`/`lang` of the selected message body: declared on the HTML body, or
+/// inferred from the text when the message has only a plain-text body.
+pub(crate) fn selected_body_meta(state: &NativeAppState) -> BodyTextMeta {
+    let Some(body) = state
+        .selected_full_message
+        .as_ref()
+        .and_then(|message| message.body.as_ref())
+    else {
+        return BodyTextMeta::default();
+    };
+    if let Some(html) = body
+        .html_body
+        .as_deref()
+        .filter(|html| !html.trim().is_empty())
+    {
+        let meta = BodyTextMeta::from_html(html);
+        if meta.dir.is_some() {
+            return meta;
+        }
+        let text = RichDocument::from_html_fragment_lossy(html).to_plain_text();
+        return BodyTextMeta {
+            dir: BodyTextMeta::from_plain_text(&text).dir,
+            lang: meta.lang,
+        };
+    }
+    body.text_body
+        .as_deref()
+        .map(BodyTextMeta::from_plain_text)
+        .unwrap_or_default()
 }
 
 pub(crate) fn selected_document(state: &NativeAppState) -> RichDocument {

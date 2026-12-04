@@ -98,17 +98,13 @@ pub(crate) fn native_window_title(state: &NativeAppState) -> String {
 
 pub(crate) fn native_window_status(state: &NativeAppState) -> String {
     if initial_accounts_loading(state) {
-        return "Loading accounts...".to_string();
+        return t(Msg::LoadingAccounts);
     }
     unread_status_text(total_unread_count(state))
 }
 
 pub(crate) fn unread_status_text(unread: i64) -> String {
-    match unread {
-        0 => "No unread messages".to_string(),
-        1 => "1 unread message".to_string(),
-        unread => format!("{unread} unread messages"),
-    }
+    t_args(Msg::UnreadMessages, Args::new().count(unread))
 }
 
 pub(crate) fn sync_update_requests_refresh(update: &NativeSyncUpdate) -> bool {
@@ -173,7 +169,7 @@ pub(crate) fn apply_sync_update(status: &mut NativeSyncStatus, update: NativeSyn
             status.folder = None;
             status.done = status.total.max(status.done);
             status.last_error = None;
-            status.last_message = Some("Sync complete".to_string());
+            status.last_message = Some(t(Msg::SyncComplete));
             status.completed_at = Some(Instant::now());
         }
         NativeSyncUpdate::Event(SyncEvent::AccountNeedsReauth { account_id, .. }) => {
@@ -231,9 +227,14 @@ pub(crate) fn sync_status_title(status: &NativeSyncStatus) -> String {
     }
     if status.syncing {
         if status.total > 0 {
-            return format!("Syncing {} of {}", status.done.max(0), status.total);
+            return t_args(
+                Msg::SyncingProgress,
+                Args::new()
+                    .arg("done", status.done.max(0))
+                    .arg("total", status.total),
+            );
         }
-        return "Syncing".to_string();
+        return t(Msg::Syncing);
     }
     status
         .last_message

@@ -957,14 +957,10 @@ pub(crate) fn mail_message_row(
         .subject
         .clone()
         .filter(|subject| !subject.trim().is_empty())
-        .unwrap_or_else(|| "(no subject)".to_string());
+        .unwrap_or_else(|| t(Msg::NoSubject));
     let sender = message_sender(message);
     let preview = message.preview.clone().unwrap_or_default();
-    let date = message
-        .date
-        .clone()
-        .filter(|date| !date.trim().is_empty())
-        .unwrap_or_else(|| "No date".to_string());
+    let date = message_list_date_label(message.date.as_deref());
     let unread = !message.is_read;
     let message_id = message.id.clone();
     let checkbox_message_id = message.id.clone();

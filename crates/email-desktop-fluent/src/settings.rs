@@ -713,11 +713,11 @@ pub(crate) fn settings_header(
                 .text_size(px(typography.subtitle.size))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.on_neutral)
-                .child("Settings"),
+                .child(t(Msg::Settings)),
         )
         .child(
             Button::new("settings-close")
-                .label("Close")
+                .label(t(Msg::Close))
                 .appearance(ButtonAppearance::Subtle)
                 .size(ButtonSize::Compact)
                 .on_click({
