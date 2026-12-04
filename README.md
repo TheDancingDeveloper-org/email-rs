@@ -1,6 +1,11 @@
 # email-rs
 
-A self-hosted email and calendar client. Rust/Axum backend, React/TypeScript frontend, SQLite database. Runs as a single Docker container and is accessible from any browser.
+A self-hosted email and calendar client. A native GPUI desktop app
+(`email-desktop-fluent`, on `fluent-gpui` v4.0.0) runs a Rust/Axum backend
+(`email-server`) in-process over a SQLite database. The same server also runs
+headless in Docker and serves a React/TypeScript browser frontend.
+
+**New here? Read the [user guide](docs/USER_GUIDE.md).**
 
 Built as a clean-UI replacement for Thunderbird/Outlook.
 
@@ -32,13 +37,11 @@ Built as a clean-UI replacement for Thunderbird/Outlook.
 - Command palette (Ctrl+K) — compose, navigate, search, toggle calendar
 - Unread count in browser tab title
 
-**Linux**
-- Native FluentGUI desktop app backed by the same in-process Axum server
-- Falls back to browser-only server mode when running headless (no `$DISPLAY`/`$WAYLAND_DISPLAY`)
-- Set `EMAIL_RS_HEADLESS=1` to force server-only mode on a machine with a display
-
-**Windows**
-- Native Windows app via WebView2 (single-instance, system tray, MSI installer)
+**Desktop (Linux and Windows)**
+- Native GPUI desktop app (`email-desktop-fluent`, `fluent-gpui` v4.0.0), backed by the same in-process Axum server
+- Gmail/Superhuman-style keyboard shortcuts, conversation view, undo send, PDF preview, remote-image allowlist, locale-aware dates
+- Linux: release tarball. Windows: MSI installer built by the Woodpecker pipeline
+- Falls back to server-only mode when no display is present (no `$DISPLAY`/`$WAYLAND_DISPLAY`); set `EMAIL_RS_HEADLESS=1` to force it
 
 **Mobile**
 - Companion Capacitor app (`mobile/`) with inbox, search, compose, and folder navigation; secure server onboarding remains in progress
@@ -222,8 +225,8 @@ To build from source you need: Rust (MSVC toolchain), Node.js LTS, .NET SDK 8, a
 cd frontend && npm ci
 npx vite build --outDir ..\staging\static --emptyOutDir
 cd ..
-cargo build --release --target x86_64-pc-windows-msvc -p email-server
-# Then build the MSI with wix (see .woodpecker/windows/installer.wxs)
+cargo build --release --locked --target x86_64-pc-windows-msvc -p email-desktop-fluent
+# Then build the MSI with wix (see .woodpecker/windows-release.yml and .woodpecker/windows/installer.wxs)
 ```
 
 ---
