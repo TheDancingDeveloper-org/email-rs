@@ -193,7 +193,7 @@ jobs:
   # skipped with a notice rather than failing the release. The leg then
   # reports success but uploads no artifact. It can't be cross-built from
   # Linux: zigbuild needs the macOS SDK, which isn't on the runners.
-  # email-desktop-fluent is not built (WI-722 retires it).
+  # email-desktop-fluent is built by desktop-binaries.
   server-binaries:
     needs: release
     permissions:
@@ -335,8 +335,8 @@ jobs:
           path: release-artifacts/*
           if-no-files-found: error
 
-  # The egui desktop crate does not exist yet (F0 spike). Skip cleanly until
-  # crates/email-desktop/Cargo.toml lands. Never build email-desktop-fluent.
+  # email-desktop-fluent (gpui). Linux is built on the rust-heavy pool;
+  # macOS and Windows legs skip with a notice when no matching runner exists.
   desktop-binaries:
     needs: release
     permissions:
@@ -351,7 +351,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
             package: tar.gz
           - os: windows
-            target: x86_64-pc-windows-gnu
+            target: x86_64-pc-windows-msvc
             package: zip
           - os: macos
             target: aarch64-apple-darwin
@@ -359,83 +359,91 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Skip until the egui desktop crate exists
-        id: crate
-        shell: bash
-        run: |
-          if [ ! -f crates/email-desktop/Cargo.toml ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "crates/email-desktop/Cargo.toml is not in this revision."
-            echo "Desktop packaging is skipped until the egui app lands. email-desktop-fluent is not built."
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Skip macOS when this runner is not macOS
-        if: steps.crate.outputs.skip != 'true'
+      # One gate per target. macOS needs a macOS runner. Windows needs a
+      # Windows host: gpui_windows' build.rs compiles its HLSL shaders with
+      # fxc.exe only when the build host is Windows, and a release build
+      # embeds those blobs, so a Linux cross build (cargo-xwin or zigbuild)
+      # cannot produce a working email-desktop-fluent.exe. The estate pool
+      # has no Windows runner; the Windows MSI comes from
+      # .woodpecker/windows-release.yml until one exists (WI-5145).
+      - name: Skip targets this runner cannot build
         id: host
         shell: bash
         run: |
           if [ "${{ matrix.os }}" = macos ] && [ "$(uname -s)" != Darwin ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "The estate rust-heavy pool is not macOS; the macOS desktop package is skipped."
+            echo "::notice::The estate rust-heavy pool is not macOS; the macOS desktop package is skipped."
+          elif [ "${{ matrix.os }}" = windows ] && [ "${RUNNER_OS}" != Windows ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::gpui needs fxc.exe on a Windows build host; the Windows desktop package is skipped. Use .woodpecker/windows-release.yml for the MSI."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The runners already carry the X11/xkbcommon headers ci.yml needs.
+      # Never apt-get here: the rust-heavy runners are shared.
+      - name: Check the native desktop libraries are present
+        if: steps.host.outputs.skip != 'true' && matrix.os == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for lib in xcb xkbcommon xkbcommon-x11; do
+            pkg-config --exists "$lib" || { echo "::error::pkg-config cannot find $lib on this runner"; exit 1; }
+          done
+
       - name: Read Rust toolchain from rust-toolchain.toml
         id: rust-toolchain
-        if: steps.crate.outputs.skip != 'true' && steps.host.outputs.skip != 'true'
+        if: steps.host.outputs.skip != 'true'
         run: |
           channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           [ -n "$channel" ] || { echo "no channel in rust-toolchain.toml"; exit 1; }
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
 
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        if: steps.crate.outputs.skip != 'true' && steps.host.outputs.skip != 'true'
+        if: steps.host.outputs.skip != 'true'
         with:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
           targets: ${{ matrix.target }}
 
       # No system zip on the shared runners; see server-binaries.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        if: steps.crate.outputs.skip != 'true' && steps.host.outputs.skip != 'true' && matrix.package == 'zip'
+        if: steps.host.outputs.skip != 'true' && matrix.package == 'zip'
         with:
           python-version: '3.12'
 
-      - name: Build the egui desktop app
-        if: steps.crate.outputs.skip != 'true' && steps.host.outputs.skip != 'true'
+      - name: Build email-desktop-fluent
+        if: steps.host.outputs.skip != 'true'
         shell: bash
         run: |
-          cargo build --locked --release -p email-desktop --bin email-desktop --target "${{ matrix.target }}"
+          cargo build --locked --release -p email-desktop-fluent --bin email-desktop-fluent --target "${{ matrix.target }}"
 
       - name: Package the desktop app
-        if: steps.crate.outputs.skip != 'true' && steps.host.outputs.skip != 'true'
+        if: steps.host.outputs.skip != 'true'
         shell: bash
         run: |
           set -euo pipefail
           target="${{ matrix.target }}"
           tag="$GITHUB_REF_NAME"
           stage="$(mktemp -d)"
-          bin="target/${target}/release/email-desktop"
+          bin="target/${target}/release/email-desktop-fluent"
           mkdir -p release-artifacts
           case "${{ matrix.package }}" in
             zip)
-              cp "${bin}.exe" "$stage/email-desktop.exe"
-              name="email-desktop-${tag}-${target}.zip"
-              (cd "$stage" && python -m zipfile -c "$name" email-desktop.exe)
+              cp "${bin}.exe" "$stage/email-desktop-fluent.exe"
+              name="email-desktop-fluent-${tag}-${target}.zip"
+              (cd "$stage" && python -m zipfile -c "$name" email-desktop-fluent.exe)
               mv "$stage/$name" "release-artifacts/$name"
               ;;
             *)
-              cp "$bin" "$stage/email-desktop"
-              name="email-desktop-${tag}-${target}.tar.gz"
-              tar -C "$stage" -czf "$stage/$name" email-desktop
+              cp "$bin" "$stage/email-desktop-fluent"
+              name="email-desktop-fluent-${tag}-${target}.tar.gz"
+              tar -C "$stage" -czf "$stage/$name" email-desktop-fluent
               mv "$stage/$name" "release-artifacts/$name"
               ;;
           esac
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.crate.outputs.skip != 'true' && steps.host.outputs.skip != 'true'
+        if: steps.host.outputs.skip != 'true'
         with:
           name: desktop-${{ matrix.target }}
           path: release-artifacts/*
