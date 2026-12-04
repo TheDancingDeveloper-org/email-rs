@@ -143,6 +143,7 @@ impl OAuthConfig {
                 "profile".to_string(),
                 "https://mail.google.com/".to_string(),
                 "https://www.googleapis.com/auth/calendar".to_string(),
+                "https://www.googleapis.com/auth/contacts.readonly".to_string(),
             ],
             use_pkce: false,
             extra_auth_params: vec![
@@ -168,6 +169,7 @@ impl OAuthConfig {
                 "https://outlook.office.com/IMAP.AccessAsUser.All".to_string(),
                 "https://outlook.office.com/SMTP.Send".to_string(),
                 "https://graph.microsoft.com/User.Read".to_string(),
+                "https://graph.microsoft.com/Contacts.Read".to_string(),
             ],
             use_pkce: true,
             extra_auth_params: vec![("prompt".to_string(), "consent".to_string())],

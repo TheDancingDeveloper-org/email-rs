@@ -651,6 +651,24 @@ pub struct Contact {
     pub email: String,
 }
 
+/// `POST /accounts/{id}/contacts/sync` body. `carddavUrl`, when given, is
+/// stored as the account's CardDAV address-book URL (empty clears it).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSyncRequest {
+    #[serde(default)]
+    pub carddav_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSyncResult {
+    /// `carddav`, `google_people` or `microsoft_graph`.
+    pub source: String,
+    /// Stored addresses (one per contact email).
+    pub synced: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ConditionField {

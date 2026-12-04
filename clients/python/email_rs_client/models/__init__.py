@@ -25,6 +25,8 @@ from .cancel_outbox_response import CancelOutboxResponse
 from .capabilities_response import CapabilitiesResponse
 from .condition_input import ConditionInput
 from .contact import Contact
+from .contact_sync_request import ContactSyncRequest
+from .contact_sync_result import ContactSyncResult
 from .create_account import CreateAccount
 from .create_folder import CreateFolder
 from .create_identity import CreateIdentity
@@ -112,6 +114,8 @@ __all__ = (
     "CapabilitiesResponse",
     "ConditionInput",
     "Contact",
+    "ContactSyncRequest",
+    "ContactSyncResult",
     "CreateAccount",
     "CreatedIntegrationToken",
     "CreateFolder",

@@ -798,20 +798,106 @@ pub async fn suggest_contacts(
         return Ok(Json(vec![]));
     }
     let q = format!("%{}%", escape_like(term));
-    let rows = sqlx::query_as::<_, ContactRow>(
-        r#"SELECT from_name AS name, from_email AS email
+    let senders = sqlx::query_as::<_, SuggestCandidate>(
+        r#"SELECT MAX(from_name) AS name, MIN(from_email) AS email, COUNT(*) AS frequency
            FROM messages
            WHERE from_email IS NOT NULL
              AND (from_email LIKE ? ESCAPE '\' OR from_name LIKE ? ESCAPE '\')
-           GROUP BY from_email
-           ORDER BY MAX(date) DESC
-           LIMIT 10"#,
+           GROUP BY lower(from_email)
+           ORDER BY COUNT(*) DESC, MAX(date) DESC
+           LIMIT 25"#,
     )
     .bind(&q)
     .bind(&q)
     .fetch_all(&state.pool)
     .await?;
-    Ok(Json(rows))
+    let contacts = sqlx::query_as::<_, SuggestCandidate>(
+        r#"SELECT MAX(display_name) AS name, MIN(email) AS email, 0 AS frequency
+           FROM contacts
+           WHERE email LIKE ? ESCAPE '\' OR display_name LIKE ? ESCAPE '\'
+           GROUP BY lower(email)
+           ORDER BY MAX(display_name IS NOT NULL) DESC, lower(email)
+           LIMIT 25"#,
+    )
+    .bind(&q)
+    .bind(&q)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(merge_contact_suggestions(senders, contacts, 10)))
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct SuggestCandidate {
+    name: Option<String>,
+    email: String,
+    frequency: i64,
+}
+
+/// Weight of being in the address book, in "messages received".
+const ADDRESS_BOOK_BOOST: i64 = 3;
+
+/// Merge seen senders and address-book contacts by case-insensitive address.
+/// An address-book name wins over a sender header name; the score is the
+/// number of messages from the address plus a boost for address-book entries.
+fn merge_contact_suggestions(
+    senders: Vec<SuggestCandidate>,
+    contacts: Vec<SuggestCandidate>,
+    limit: usize,
+) -> Vec<ContactRow> {
+    struct Entry {
+        row: ContactRow,
+        score: i64,
+        order: usize,
+    }
+    let mut merged: Vec<Entry> = Vec::new();
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let blank = |name: Option<String>| name.filter(|n| !n.trim().is_empty());
+    for sender in senders {
+        let key = sender.email.to_lowercase();
+        if index.contains_key(&key) {
+            continue;
+        }
+        index.insert(key, merged.len());
+        merged.push(Entry {
+            order: merged.len(),
+            score: sender.frequency,
+            row: ContactRow {
+                name: blank(sender.name),
+                email: sender.email,
+            },
+        });
+    }
+    for contact in contacts {
+        let key = contact.email.to_lowercase();
+        let name = blank(contact.name);
+        match index.get(&key) {
+            Some(&i) => {
+                let entry = &mut merged[i];
+                entry.score += ADDRESS_BOOK_BOOST;
+                if name.is_some() {
+                    entry.row.name = name;
+                }
+            }
+            None => {
+                index.insert(key, merged.len());
+                merged.push(Entry {
+                    order: merged.len(),
+                    score: ADDRESS_BOOK_BOOST,
+                    row: ContactRow {
+                        name,
+                        email: contact.email,
+                    },
+                });
+            }
+        }
+    }
+    merged.sort_by(|a, b| {
+        b.score
+            .cmp(&a.score)
+            .then(b.row.name.is_some().cmp(&a.row.name.is_some()))
+            .then(a.order.cmp(&b.order))
+    });
+    merged.into_iter().take(limit).map(|e| e.row).collect()
 }
 
 #[cfg(test)]
@@ -1967,6 +2053,100 @@ mod tests {
             )
             .await,
             Vec::<String>::new()
+        );
+    }
+
+    // ── Contact suggest merge ────────────────────────────────────────────────
+
+    fn candidate(name: Option<&str>, email: &str, frequency: i64) -> super::SuggestCandidate {
+        super::SuggestCandidate {
+            name: name.map(Into::into),
+            email: email.into(),
+            frequency,
+        }
+    }
+
+    #[test]
+    fn merge_dedupes_prefers_address_book_name_and_ranks_by_score() {
+        let merged = super::merge_contact_suggestions(
+            vec![
+                candidate(Some("ada (via list)"), "Ada@example.test", 2),
+                candidate(None, "noisy@example.test", 9),
+                candidate(Some("Once"), "once@example.test", 1),
+            ],
+            vec![
+                candidate(Some("Ada Lovelace"), "ada@example.test", 0),
+                candidate(Some("Book Only"), "book@example.test", 0),
+            ],
+            10,
+        );
+        let got: Vec<(Option<&str>, &str)> = merged
+            .iter()
+            .map(|r| (r.name.as_deref(), r.email.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (None, "noisy@example.test"),
+                (Some("Ada Lovelace"), "Ada@example.test"),
+                (Some("Book Only"), "book@example.test"),
+                (Some("Once"), "once@example.test"),
+            ]
+        );
+    }
+
+    #[test]
+    fn merge_respects_limit() {
+        let senders = (0..20)
+            .map(|i| candidate(None, &format!("s{i}@example.test"), 1))
+            .collect();
+        assert_eq!(
+            super::merge_contact_suggestions(senders, vec![], 10).len(),
+            10
+        );
+    }
+
+    #[tokio::test]
+    async fn contacts_suggest_includes_synced_contacts() {
+        let state = make_state(false).await;
+        seed(
+            &state.pool,
+            "m1",
+            "a1",
+            "f1",
+            "hi",
+            "carol@example.com",
+            "carol",
+            "p",
+        )
+        .await;
+        for (source, external_id, email, name) in [
+            (
+                "google_people",
+                "people/1",
+                "carol@example.com",
+                "Carol Danvers",
+            ),
+            ("carddav", "u2", "caroline@example.com", "Caroline"),
+            ("carddav", "u3", "zed@example.com", "Zed"),
+        ] {
+            sqlx::query("INSERT INTO contacts (account_id, source, external_id, email, display_name) VALUES ('a1', ?, ?, ?, ?)")
+                .bind(source)
+                .bind(external_id)
+                .bind(email)
+                .bind(name)
+                .execute(&state.pool)
+                .await
+                .unwrap();
+        }
+        let (status, body) = do_get(crate::api::router(state), "/contacts/suggest?q=caro").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            serde_json::json!([
+                {"name": "Carol Danvers", "email": "carol@example.com"},
+                {"name": "Caroline", "email": "caroline@example.com"}
+            ])
         );
     }
 }
