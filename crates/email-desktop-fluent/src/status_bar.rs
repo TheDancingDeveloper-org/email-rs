@@ -39,6 +39,7 @@ impl Render for StatusBar {
             .h(px(28.0))
             .px(px(12.0))
             .flex()
+            .when(ui_is_rtl(), |bar| bar.flex_row_reverse())
             .items_center()
             .border_t_1()
             .border_color(colors.stroke_neutral_subtle)
