@@ -25,10 +25,10 @@ use std::fmt;
 use std::process::Command;
 
 pub(crate) const DEFAULT_MANIFEST_URL: &str =
-    "https://github.com/thedancingdeveloper-org/email-rs/releases/latest/download/update-manifest.json";
+    "https://github.com/TheDancingDeveloper-org/email-rs/releases/latest/download/update-manifest.json";
 pub(crate) const MANIFEST_SCHEMA: u64 = 1;
 pub(crate) const RELEASE_IDENTITY_REGEXP: &str =
-    "^https://github.com/thedancingdeveloper-org/email-rs/.github/workflows/release.yml@refs/tags/v";
+    "(?i)^https://github\\.com/TheDancingDeveloper-org/email-rs/\\.github/workflows/release\\.yml@refs/tags/v";
 pub(crate) const OIDC_ISSUER: &str = "https://token.actions.githubusercontent.com";
 
 // ── Versions ────────────────────────────────────────────────────────────────
@@ -456,7 +456,11 @@ fn verify_signature(manifest: &[u8], bundle: &[u8]) -> Result<Verification, Upda
         .arg(&blob)
         .output();
     match status {
-        Err(_) => Ok(Verification::DigestOnly),
+        // Only a missing cosign binary downgrades to digest-only.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Verification::DigestOnly),
+        Err(err) => Err(UpdateError::SignatureInvalid(format!(
+            "could not run cosign: {err}"
+        ))),
         Ok(out) if out.status.success() => Ok(Verification::Signature),
         Ok(out) => Err(UpdateError::SignatureInvalid(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
