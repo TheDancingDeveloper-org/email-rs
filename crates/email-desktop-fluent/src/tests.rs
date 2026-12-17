@@ -598,6 +598,7 @@ fn native_preferences_parse_and_clamp_density() {
             conversation_view: DEFAULT_CONVERSATION_VIEW,
             notifications_enabled: DEFAULT_NOTIFICATIONS_ENABLED,
             notify_inbox_only: DEFAULT_NOTIFY_INBOX_ONLY,
+            crash_reporting_enabled: false,
             notify_muted_accounts: BTreeSet::new(),
             key_overrides: BTreeMap::new(),
         }
@@ -635,6 +636,7 @@ fn native_preferences_round_trip_to_disk() {
         conversation_view: false,
         notifications_enabled: false,
         notify_inbox_only: false,
+        crash_reporting_enabled: true,
         notify_muted_accounts: BTreeSet::from(["acc-1".to_string(), "acc-2".to_string()]),
         key_overrides: BTreeMap::from([("compose".to_string(), "ctrl-n".to_string())]),
     };
