@@ -1171,14 +1171,11 @@ fn settings_crash_reports_panel(
     let count = list_reports(&dir).len();
     let latest = latest_report(&dir);
     let state_entity = state_entity.clone();
-    let mut panel = div()
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .child(div().text_color(subtle_color).child(format!(
-            "{count} saved report(s) in {}",
-            dir.display()
-        )));
+    let mut panel = div().flex().flex_col().gap(px(4.0)).child(
+        div()
+            .text_color(subtle_color)
+            .child(format!("{count} saved report(s) in {}", dir.display())),
+    );
     if let Some(text) = latest {
         panel = panel.child(
             div()

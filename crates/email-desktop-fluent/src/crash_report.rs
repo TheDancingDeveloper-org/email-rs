@@ -99,6 +99,10 @@ pub(crate) fn redact_secrets(input: &str) -> String {
         rest = &rest[word_len..];
 
         if redact_next {
+            if matches!(word.to_ascii_lowercase().as_str(), "bearer" | "basic") {
+                out.push_str(word);
+                continue;
+            }
             redact_next = false;
             out.push_str(REDACTED);
             continue;
