@@ -34,6 +34,7 @@ mod status_bar;
 mod sync_events;
 mod system;
 mod thread_stack;
+mod update_check;
 
 #[allow(unused_imports)]
 use account_actions::*;

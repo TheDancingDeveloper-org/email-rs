@@ -342,6 +342,30 @@ jobs:
         with:
           python-version: '3.12'
 
+      # appimagetool is optional and never installed system-wide: when the
+      # repository sets APPIMAGETOOL_URL and APPIMAGETOOL_SHA256, a pinned copy
+      # is fetched into $RUNNER_TEMP and checked; otherwise the AppImage script
+      # ships an AppDir tarball. No apt/dpkg on the shared runners.
+      - name: Fetch a pinned appimagetool into RUNNER_TEMP
+        id: appimagetool
+        if: steps.host.outputs.skip != 'true' && matrix.os == 'linux'
+        shell: bash
+        env:
+          APPIMAGETOOL_URL: ${{ vars.APPIMAGETOOL_URL }}
+          APPIMAGETOOL_SHA256: ${{ vars.APPIMAGETOOL_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APPIMAGETOOL_URL}" ] || [ -z "${APPIMAGETOOL_SHA256}" ]; then
+            echo "::notice::APPIMAGETOOL_URL/APPIMAGETOOL_SHA256 not set; the AppImage leg ships an AppDir tarball."
+            echo "path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tool="${RUNNER_TEMP}/appimagetool"
+          curl -fsSL --proto '=https' -o "$tool" "${APPIMAGETOOL_URL}"
+          echo "${APPIMAGETOOL_SHA256}  ${tool}" | sha256sum -c -
+          chmod 0755 "$tool"
+          echo "path=$tool" >> "$GITHUB_OUTPUT"
+
       - name: Build and package email-desktop-fluent without publishing
         if: steps.host.outputs.skip != 'true'
         shell: bash
@@ -367,6 +391,19 @@ jobs:
               ;;
           esac
           echo "dry run packaged ${name}; nothing published"
+
+      - name: Build the Linux .deb and AppImage without publishing
+        if: steps.host.outputs.skip != 'true' && matrix.os == 'linux'
+        shell: bash
+        env:
+          APPIMAGETOOL: ${{ steps.appimagetool.outputs.path }}
+        run: |
+          set -euo pipefail
+          bin="target/${{ matrix.target }}/release/email-desktop-fluent"
+          version="0.0.0-dry-run"
+          scripts/package-linux-deb.sh "$bin" "$version" release-artifacts amd64
+          scripts/package-linux-appimage.sh "$bin" "$version" release-artifacts x86_64
+          ls -l release-artifacts
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.host.outputs.skip != 'true'
@@ -428,6 +465,8 @@ jobs:
           grep -q "image.spdx.json" release-artifacts/SHA256SUMS
           grep -q "email-server-" release-artifacts/SHA256SUMS
           grep -q "email-desktop-fluent-dry-run-x86_64-unknown-linux-gnu.tar.gz" release-artifacts/SHA256SUMS
+          grep -q "email-desktop-fluent_0.0.0-dry-run_amd64.deb" release-artifacts/SHA256SUMS
+          grep -q "email-desktop-fluent-0.0.0-dry-run-x86_64.App" release-artifacts/SHA256SUMS
           grep -q '\.whl$' release-artifacts/SHA256SUMS
           grep -q "email_rs_client-.*\.tar\.gz" release-artifacts/SHA256SUMS
           echo "combined checksum covers every dry-run asset"
