@@ -26,6 +26,16 @@ pub(crate) fn palette_entries(
             .keyword("preferences")
             .keyword("options")
             .action(|_, cx| cx.dispatch_action(&OpenSettings)),
+        PaletteEntry::new("check-for-updates", "Check for updates")
+            .group("Actions")
+            .subtitle("Fetch the signed release manifest once")
+            .keyword("update")
+            .keyword("version")
+            .keyword("upgrade")
+            .action({
+                let update_state = state_entity.clone();
+                move |_, cx| start_update_check(&update_state, cx)
+            }),
         PaletteEntry::new("add-account", "Add Account")
             .group("Actions")
             .subtitle("Connect Gmail, Microsoft 365, or IMAP")
@@ -291,4 +301,39 @@ pub(crate) fn preferred_account_folder_id(
         .find(|folder| folder.special_use.as_deref() == Some("inbox") && !folder.is_excluded)
         .or_else(|| folders.iter().find(|folder| !folder.is_excluded))
         .map(|folder| folder.id.clone())
+}
+
+/// Runs one update check off the UI thread. Only this explicit palette
+/// action ever reaches the network; nothing checks at startup.
+pub(crate) fn start_update_check(state_entity: &Entity<NativeAppState>, app_cx: &mut App) {
+    let config = crate::update_check::UpdateConfig::from_env();
+    let task = app_cx.background_executor().spawn(async move {
+        crate::update_check::check_for_updates(&config, env!("CARGO_PKG_VERSION"))
+    });
+    let state_entity = state_entity.clone();
+    app_cx
+        .spawn(move |async_cx: &mut gpui::AsyncApp| {
+            let mut async_cx = async_cx.clone();
+            async move {
+                let result = task.await;
+                let (title, body) = match &result {
+                    Ok(outcome) => ("Update check", outcome.summary()),
+                    Err(err) => ("Update check failed", err.to_string()),
+                };
+                tracing::info!(target: "update_check", "{body}");
+                state_entity.update(&mut async_cx, |state, cx| {
+                    if result.is_err() {
+                        state.last_error = Some(format!("{title}: {body}"));
+                    }
+                    cx.notify();
+                });
+                let _ = show_desktop_notification(&DesktopNotification {
+                    title: title.to_string(),
+                    body,
+                    message_id: String::new(),
+                    account_id: String::new(),
+                });
+            }
+        })
+        .detach();
 }

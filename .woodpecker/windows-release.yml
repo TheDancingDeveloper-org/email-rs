@@ -58,6 +58,10 @@ steps:
   - name: build-msi
     image: mcr.microsoft.com/powershell@sha256:810c4f1e0c9d23022c3ec18c50a6205ee4b60766f1739d329b2948df1fd7d5b0 # latest
     depends_on: [create-release]
+    # Signing inputs come from the Windows agent's own environment (local
+    # backend), so a run with none configured still builds, unsigned. See
+    # docs/packaging-and-updates.md. from_secret is not used because a missing
+    # Woodpecker secret would fail every unsigned build.
     commands:
       - |
         $ErrorActionPreference = 'Stop'
@@ -90,6 +94,32 @@ steps:
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
         Copy-Item target\x86_64-pc-windows-msvc\release\email-desktop-fluent.exe staging\ -Force
 
+        # Code signing (exe now, MSI below). Skipped with a notice while no
+        # signing secrets exist; REQUIRE_CODE_SIGNING=true fails closed.
+        # Azure Trusted Signing first, then a PFX certificate via signtool.
+        function Invoke-CodeSign([string]$path) {
+          $ts = 'http://timestamp.acs.microsoft.com'
+          if ($env:AZURE_CLIENT_SECRET -and $env:TRUSTED_SIGNING_ACCOUNT) {
+            $meta = Join-Path $env:TEMP 'trusted-signing.json'
+            @{ Endpoint = $env:TRUSTED_SIGNING_ENDPOINT; CodeSigningAccountName = $env:TRUSTED_SIGNING_ACCOUNT; CertificateProfileName = $env:TRUSTED_SIGNING_PROFILE } | ConvertTo-Json | Set-Content $meta
+            signtool sign /v /fd SHA256 /tr $ts /td SHA256 /dlib Azure.CodeSigning.Dlib.dll /dmdf $meta $path
+          } elseif ($env:WINDOWS_SIGNING_PFX_BASE64) {
+            $pfx = Join-Path $env:TEMP 'email-rs-signing.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
+            try { signtool sign /fd SHA256 /tr $ts /td SHA256 /f $pfx /p $env:WINDOWS_SIGNING_PFX_PASSWORD $path }
+            finally { Remove-Item $pfx -Force }
+          } elseif ($env:REQUIRE_CODE_SIGNING -eq 'true') {
+            throw "REQUIRE_CODE_SIGNING=true but no Windows signing secrets are configured"
+          } else {
+            Write-Host "No Windows signing secrets configured; $path is unsigned."
+            return
+          }
+          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $path" }
+          signtool verify /pa $path
+          if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $path" }
+        }
+        Invoke-CodeSign "staging\email-desktop-fluent.exe"
+
         # Version — strip leading v from tag, fallback for manual runs
         $raw = if ($env:CI_COMMIT_TAG) { $env:CI_COMMIT_TAG } else { "v0.0.0" }
         $version = $raw -replace '^v', ''
@@ -104,6 +134,7 @@ steps:
           .woodpecker\windows\installer.wxs `
           -o "email-rs-$version-installer.msi"
         if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
+        Invoke-CodeSign "email-rs-$version-installer.msi"
         Write-Host "Built email-rs-$version-installer.msi"
 
   # ── Upload .msi to the Forgejo release ───────────────────────────────────────

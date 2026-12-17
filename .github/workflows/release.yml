@@ -417,6 +417,70 @@ jobs:
         run: |
           cargo build --locked --release -p email-desktop-fluent --bin email-desktop-fluent --target "${{ matrix.target }}"
 
+      # Windows code signing. Skipped with a notice while no signing secrets
+      # are configured; REQUIRE_CODE_SIGNING=true (repository variable) turns
+      # a missing secret into a failure. Azure Trusted Signing is used when its
+      # secrets are set, otherwise a PFX certificate with signtool.
+      - name: Sign the Windows binary
+        if: steps.host.outputs.skip != 'true' && matrix.os == 'windows'
+        shell: pwsh
+        env:
+          REQUIRE_CODE_SIGNING: ${{ vars.REQUIRE_CODE_SIGNING }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          TRUSTED_SIGNING_ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+          TRUSTED_SIGNING_ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+          TRUSTED_SIGNING_PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "target\${{ matrix.target }}\release\email-desktop-fluent.exe"
+          $ts = 'http://timestamp.acs.microsoft.com'
+          if ($env:AZURE_CLIENT_SECRET -and $env:TRUSTED_SIGNING_ACCOUNT) {
+            $meta = Join-Path $env:RUNNER_TEMP 'trusted-signing.json'
+            @{ Endpoint = $env:TRUSTED_SIGNING_ENDPOINT; CodeSigningAccountName = $env:TRUSTED_SIGNING_ACCOUNT; CertificateProfileName = $env:TRUSTED_SIGNING_PROFILE } | ConvertTo-Json | Set-Content $meta
+            signtool sign /v /fd SHA256 /tr $ts /td SHA256 /dlib Azure.CodeSigning.Dlib.dll /dmdf $meta $exe
+          } elseif ($env:WINDOWS_SIGNING_PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
+            try { signtool sign /fd SHA256 /tr $ts /td SHA256 /f $pfx /p $env:WINDOWS_SIGNING_PFX_PASSWORD $exe }
+            finally { Remove-Item $pfx -Force }
+          } elseif ($env:REQUIRE_CODE_SIGNING -eq 'true') {
+            throw 'REQUIRE_CODE_SIGNING=true but no Windows signing secrets are configured'
+          } else {
+            Write-Host '::notice::No Windows signing secrets configured; the binary is unsigned.'
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
+          signtool verify /pa $exe
+          if ($LASTEXITCODE -ne 0) { throw 'signtool verify failed' }
+
+      # appimagetool is optional and never installed system-wide: when the
+      # repository sets APPIMAGETOOL_URL and APPIMAGETOOL_SHA256, a pinned copy
+      # is fetched into $RUNNER_TEMP and checked; otherwise the AppImage script
+      # ships an AppDir tarball. No apt/dpkg on the shared runners.
+      - name: Fetch a pinned appimagetool into RUNNER_TEMP
+        id: appimagetool
+        if: steps.host.outputs.skip != 'true' && matrix.os == 'linux'
+        shell: bash
+        env:
+          APPIMAGETOOL_URL: ${{ vars.APPIMAGETOOL_URL }}
+          APPIMAGETOOL_SHA256: ${{ vars.APPIMAGETOOL_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APPIMAGETOOL_URL}" ] || [ -z "${APPIMAGETOOL_SHA256}" ]; then
+            echo "::notice::APPIMAGETOOL_URL/APPIMAGETOOL_SHA256 not set; the AppImage leg ships an AppDir tarball."
+            echo "path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tool="${RUNNER_TEMP}/appimagetool"
+          curl -fsSL --proto '=https' -o "$tool" "${APPIMAGETOOL_URL}"
+          echo "${APPIMAGETOOL_SHA256}  ${tool}" | sha256sum -c -
+          chmod 0755 "$tool"
+          echo "path=$tool" >> "$GITHUB_OUTPUT"
+
       - name: Package the desktop app
         if: steps.host.outputs.skip != 'true'
         shell: bash
@@ -442,6 +506,19 @@ jobs:
               ;;
           esac
 
+      - name: Build the Linux .deb and AppImage
+        if: steps.host.outputs.skip != 'true' && matrix.os == 'linux'
+        shell: bash
+        env:
+          APPIMAGETOOL: ${{ steps.appimagetool.outputs.path }}
+        run: |
+          set -euo pipefail
+          bin="target/${{ matrix.target }}/release/email-desktop-fluent"
+          version="${GITHUB_REF_NAME#v}"
+          scripts/package-linux-deb.sh "$bin" "$version" release-artifacts amd64
+          scripts/package-linux-appimage.sh "$bin" "$version" release-artifacts x86_64
+          ls -l release-artifacts
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.host.outputs.skip != 'true'
         with:
@@ -457,6 +534,8 @@ jobs:
     if: always() && needs.release.result == 'success' && needs.server-binaries.result == 'success' && (needs.desktop-binaries.result == 'success' || needs.desktop-binaries.result == 'skipped')
     permissions:
       contents: write
+      # Keyless cosign signatures for SHA256SUMS and update-manifest.json.
+      id-token: write
     runs-on: [self-hosted, publish]
     timeout-minutes: 30
     env:
@@ -485,6 +564,21 @@ jobs:
           merge-multiple: true
         continue-on-error: true
 
+      # The manifest script lives in the repo; fetch only that file so this
+      # job still has no full checkout.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: src
+          sparse-checkout: scripts/generate-update-manifest.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Generate the signed-update manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash src/scripts/generate-update-manifest.sh release-artifacts "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+          rm -rf src
+
       - name: Checksum every attached asset
         shell: bash
         run: |
@@ -507,6 +601,22 @@ jobs:
           test "$missing" -eq 0
           test -s release-artifacts/SHA256SUMS
           test -s release-artifacts/image.spdx.json
+          test -s release-artifacts/update-manifest.json
+          grep -q ' update-manifest.json$' release-artifacts/SHA256SUMS
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+
+      # Keyless (GitHub OIDC) bundles; the app and users verify them with
+      # cosign verify-blob --certificate-identity-regexp ...release.yml@refs/tags/v
+      - name: Sign SHA256SUMS and the update manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          for blob in SHA256SUMS update-manifest.json; do
+            cosign sign-blob --yes --bundle "release-artifacts/${blob}.sigstore.json" "release-artifacts/${blob}"
+            test -s "release-artifacts/${blob}.sigstore.json"
+          done
 
       - name: Python client wheel and sdist are present
         shell: bash

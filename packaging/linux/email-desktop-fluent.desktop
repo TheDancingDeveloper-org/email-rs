@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=email-rs
+GenericName=Mail Client
+Comment=Fluent desktop mail and calendar client
+Exec=email-desktop-fluent %U
+Icon=email-desktop-fluent
+Terminal=false
+Categories=Network;Email;Office;
+MimeType=x-scheme-handler/mailto;
+StartupWMClass=email-desktop-fluent
+Keywords=mail;email;calendar;imap;
