@@ -365,7 +365,7 @@ fn he(id: Msg) -> Entry {
         Msg::Close => plain("סגירה"),
         Msg::UnreadMessages => Entry {
             other: "{count} הודעות שלא נקראו",
-            one: Some("הודעה אחת שלא נקראה"),
+            one: Some("{count} הודעה שלא נקראה"),
             zero: Some("אין הודעות שלא נקראו"),
         },
         Msg::Syncing => plain("מסנכרן"),
