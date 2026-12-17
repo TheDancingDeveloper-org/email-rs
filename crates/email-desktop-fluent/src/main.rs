@@ -11,6 +11,7 @@ mod calendar_actions;
 mod compose;
 mod compose_view;
 mod conversation;
+mod crash_report;
 mod export;
 mod i18n;
 mod invite_card;
@@ -59,6 +60,8 @@ use compose::*;
 use compose_view::*;
 #[allow(unused_imports)]
 use conversation::*;
+#[allow(unused_imports)]
+use crash_report::*;
 #[allow(unused_imports)]
 use export::*;
 use i18n::*;
@@ -135,6 +138,7 @@ fn main() -> Result<()> {
     };
     let preferences = load_native_preferences();
     preferences.apply_to_state(&mut initial_state);
+    install_panic_hook();
     let initial_layout = initial_state.layout;
     let key_overrides = valid_key_overrides(&initial_state.key_overrides);
 

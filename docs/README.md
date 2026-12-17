@@ -10,6 +10,7 @@
 - [Secure deployment](deployment-security.md) — first-user bootstrap, HTTPS/Caddy, CORS, and backup retention.
 - [Application authentication](application-authentication.md) — session model, endpoints, cookie/bearer behavior, and client integration status.
 - [Development and reproducible builds](development.md) — system dependencies, pinned FluentGUI dependencies, local overrides, CI commands, and clean-clone verification.
+- [macOS build decision and crash reporting](macos-build-decision.md) — why macOS is not built, what it needs, and the opt-in local crash reports.
 - [Message identity migration](message-identity-migration.md) — mailbox identity, UIDVALIDITY handling, backup lifecycle, and reconciliation behavior.
 - [FluentGUI feature tracker](fluentgui-feature-tracker.md) — native UI parity matrix.
 - [FluentGUI shortcuts and context menus](fluentgui-shortcuts-context-menus.md): shortcuts and context menus of the React browser frontend. The desktop app's shortcuts are in the [user guide](USER_GUIDE.md#keyboard-shortcuts).
