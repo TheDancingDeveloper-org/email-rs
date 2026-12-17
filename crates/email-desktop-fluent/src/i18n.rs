@@ -170,6 +170,211 @@ fn english(id: Msg) -> Entry {
     }
 }
 
+fn de(id: Msg) -> Entry {
+    match id {
+        Msg::SignInTitle => plain("Bei email-rs anmelden"),
+        Msg::FirstRunTitle => plain("email-rs einrichten"),
+        Msg::FirstRunSetup => plain("Ersteinrichtung"),
+        Msg::HaveUser => plain("Ich habe bereits ein Konto"),
+        Msg::SignIn => plain("Anmelden"),
+        Msg::CreateUser => plain("Benutzer anlegen"),
+        Msg::Working => plain("Wird bearbeitet..."),
+        Msg::UsernameLabel => plain("Benutzername"),
+        Msg::PasswordLabel => plain("Passwort"),
+        Msg::CredentialsRequired => plain("Benutzername und Passwort sind erforderlich"),
+        Msg::SearchMail => plain("E-Mails durchsuchen"),
+        Msg::Mail => plain("E-Mail"),
+        Msg::Calendar => plain("Kalender"),
+        Msg::Compose => plain("Verfassen"),
+        Msg::SmartFolders => plain("Intelligente Ordner"),
+        Msg::Accounts => plain("Konten"),
+        Msg::AddAccount => plain("Konto hinzufügen"),
+        Msg::Labels => plain("Labels"),
+        Msg::NoAccounts => plain("Keine Konten eingerichtet"),
+        Msg::NoLabels => plain("Keine Labels geladen"),
+        Msg::LoadingAccounts => plain("Konten werden geladen..."),
+        Msg::Settings => plain("Einstellungen"),
+        Msg::NoDate => plain("Kein Datum"),
+        Msg::NoSubject => plain("(kein Betreff)"),
+        Msg::UnknownSender => plain("Unbekannter Absender"),
+        Msg::RightToLeft => plain("Rechts-nach-links ({lang})"),
+        Msg::Close => plain("Schließen"),
+        Msg::UnreadMessages => Entry {
+            other: "{count} ungelesene Nachrichten",
+            one: Some("{count} ungelesene Nachricht"),
+            zero: Some("Keine ungelesenen Nachrichten"),
+        },
+        Msg::Syncing => plain("Synchronisierung"),
+        Msg::SyncingProgress => plain("Synchronisierung {done} von {total}"),
+        Msg::SyncComplete => plain("Synchronisierung abgeschlossen"),
+        Msg::AllDay => plain("Ganztägig"),
+    }
+}
+
+fn fr(id: Msg) -> Entry {
+    match id {
+        Msg::SignInTitle => plain("Se connecter à email-rs"),
+        Msg::FirstRunTitle => plain("Configurer email-rs"),
+        Msg::FirstRunSetup => plain("Première configuration"),
+        Msg::HaveUser => plain("J'ai déjà un utilisateur"),
+        Msg::SignIn => plain("Se connecter"),
+        Msg::CreateUser => plain("Créer un utilisateur"),
+        Msg::Working => plain("En cours..."),
+        Msg::UsernameLabel => plain("Nom d'utilisateur"),
+        Msg::PasswordLabel => plain("Mot de passe"),
+        Msg::CredentialsRequired => plain("Le nom d'utilisateur et le mot de passe sont requis"),
+        Msg::SearchMail => plain("Rechercher dans le courrier"),
+        Msg::Mail => plain("Courrier"),
+        Msg::Calendar => plain("Calendrier"),
+        Msg::Compose => plain("Écrire"),
+        Msg::SmartFolders => plain("Dossiers intelligents"),
+        Msg::Accounts => plain("Comptes"),
+        Msg::AddAccount => plain("Ajouter un compte"),
+        Msg::Labels => plain("Libellés"),
+        Msg::NoAccounts => plain("Aucun compte configuré"),
+        Msg::NoLabels => plain("Aucun libellé chargé"),
+        Msg::LoadingAccounts => plain("Chargement des comptes..."),
+        Msg::Settings => plain("Paramètres"),
+        Msg::NoDate => plain("Aucune date"),
+        Msg::NoSubject => plain("(sans objet)"),
+        Msg::UnknownSender => plain("Expéditeur inconnu"),
+        Msg::RightToLeft => plain("De droite à gauche ({lang})"),
+        Msg::Close => plain("Fermer"),
+        Msg::UnreadMessages => Entry {
+            other: "{count} messages non lus",
+            one: Some("{count} message non lu"),
+            zero: Some("Aucun message non lu"),
+        },
+        Msg::Syncing => plain("Synchronisation"),
+        Msg::SyncingProgress => plain("Synchronisation {done} sur {total}"),
+        Msg::SyncComplete => plain("Synchronisation terminée"),
+        Msg::AllDay => plain("Toute la journée"),
+    }
+}
+
+fn es(id: Msg) -> Entry {
+    match id {
+        Msg::SignInTitle => plain("Iniciar sesión en email-rs"),
+        Msg::FirstRunTitle => plain("Configurar email-rs"),
+        Msg::FirstRunSetup => plain("Configuración inicial"),
+        Msg::HaveUser => plain("Ya tengo un usuario"),
+        Msg::SignIn => plain("Iniciar sesión"),
+        Msg::CreateUser => plain("Crear usuario"),
+        Msg::Working => plain("Procesando..."),
+        Msg::UsernameLabel => plain("Nombre de usuario"),
+        Msg::PasswordLabel => plain("Contraseña"),
+        Msg::CredentialsRequired => plain("Se requieren nombre de usuario y contraseña"),
+        Msg::SearchMail => plain("Buscar correo"),
+        Msg::Mail => plain("Correo"),
+        Msg::Calendar => plain("Calendario"),
+        Msg::Compose => plain("Redactar"),
+        Msg::SmartFolders => plain("Carpetas inteligentes"),
+        Msg::Accounts => plain("Cuentas"),
+        Msg::AddAccount => plain("Añadir cuenta"),
+        Msg::Labels => plain("Etiquetas"),
+        Msg::NoAccounts => plain("No hay cuentas configuradas"),
+        Msg::NoLabels => plain("No hay etiquetas cargadas"),
+        Msg::LoadingAccounts => plain("Cargando cuentas..."),
+        Msg::Settings => plain("Configuración"),
+        Msg::NoDate => plain("Sin fecha"),
+        Msg::NoSubject => plain("(sin asunto)"),
+        Msg::UnknownSender => plain("Remitente desconocido"),
+        Msg::RightToLeft => plain("De derecha a izquierda ({lang})"),
+        Msg::Close => plain("Cerrar"),
+        Msg::UnreadMessages => Entry {
+            other: "{count} mensajes sin leer",
+            one: Some("{count} mensaje sin leer"),
+            zero: Some("No hay mensajes sin leer"),
+        },
+        Msg::Syncing => plain("Sincronizando"),
+        Msg::SyncingProgress => plain("Sincronizando {done} de {total}"),
+        Msg::SyncComplete => plain("Sincronización completada"),
+        Msg::AllDay => plain("Todo el día"),
+    }
+}
+
+fn ar(id: Msg) -> Entry {
+    match id {
+        Msg::SignInTitle => plain("تسجيل الدخول إلى email-rs"),
+        Msg::FirstRunTitle => plain("إعداد email-rs"),
+        Msg::FirstRunSetup => plain("الإعداد الأول"),
+        Msg::HaveUser => plain("لدي مستخدم بالفعل"),
+        Msg::SignIn => plain("تسجيل الدخول"),
+        Msg::CreateUser => plain("إنشاء مستخدم"),
+        Msg::Working => plain("جارٍ العمل..."),
+        Msg::UsernameLabel => plain("اسم المستخدم"),
+        Msg::PasswordLabel => plain("كلمة المرور"),
+        Msg::CredentialsRequired => plain("اسم المستخدم وكلمة المرور مطلوبان"),
+        Msg::SearchMail => plain("البحث في البريد"),
+        Msg::Mail => plain("البريد"),
+        Msg::Calendar => plain("التقويم"),
+        Msg::Compose => plain("إنشاء رسالة"),
+        Msg::SmartFolders => plain("المجلدات الذكية"),
+        Msg::Accounts => plain("الحسابات"),
+        Msg::AddAccount => plain("إضافة حساب"),
+        Msg::Labels => plain("التصنيفات"),
+        Msg::NoAccounts => plain("لا توجد حسابات مهيأة"),
+        Msg::NoLabels => plain("لم يتم تحميل تصنيفات"),
+        Msg::LoadingAccounts => plain("جارٍ تحميل الحسابات..."),
+        Msg::Settings => plain("الإعدادات"),
+        Msg::NoDate => plain("بلا تاريخ"),
+        Msg::NoSubject => plain("(بلا موضوع)"),
+        Msg::UnknownSender => plain("مرسل غير معروف"),
+        Msg::RightToLeft => plain("من اليمين إلى اليسار ({lang})"),
+        Msg::Close => plain("إغلاق"),
+        Msg::UnreadMessages => Entry {
+            other: "{count} رسائل غير مقروءة",
+            one: Some("{count} رسالة غير مقروءة"),
+            zero: Some("لا توجد رسائل غير مقروءة"),
+        },
+        Msg::Syncing => plain("جارٍ المزامنة"),
+        Msg::SyncingProgress => plain("جارٍ المزامنة {done} من {total}"),
+        Msg::SyncComplete => plain("اكتملت المزامنة"),
+        Msg::AllDay => plain("طوال اليوم"),
+    }
+}
+
+fn he(id: Msg) -> Entry {
+    match id {
+        Msg::SignInTitle => plain("התחברות ל-email-rs"),
+        Msg::FirstRunTitle => plain("הגדרת email-rs"),
+        Msg::FirstRunSetup => plain("הגדרה ראשונית"),
+        Msg::HaveUser => plain("כבר יש לי משתמש"),
+        Msg::SignIn => plain("התחברות"),
+        Msg::CreateUser => plain("יצירת משתמש"),
+        Msg::Working => plain("בעבודה..."),
+        Msg::UsernameLabel => plain("שם משתמש"),
+        Msg::PasswordLabel => plain("סיסמה"),
+        Msg::CredentialsRequired => plain("נדרשים שם משתמש וסיסמה"),
+        Msg::SearchMail => plain("חיפוש בדואר"),
+        Msg::Mail => plain("דואר"),
+        Msg::Calendar => plain("לוח שנה"),
+        Msg::Compose => plain("כתיבה"),
+        Msg::SmartFolders => plain("תיקיות חכמות"),
+        Msg::Accounts => plain("חשבונות"),
+        Msg::AddAccount => plain("הוספת חשבון"),
+        Msg::Labels => plain("תוויות"),
+        Msg::NoAccounts => plain("לא הוגדרו חשבונות"),
+        Msg::NoLabels => plain("לא נטענו תוויות"),
+        Msg::LoadingAccounts => plain("טוען חשבונות..."),
+        Msg::Settings => plain("הגדרות"),
+        Msg::NoDate => plain("ללא תאריך"),
+        Msg::NoSubject => plain("(ללא נושא)"),
+        Msg::UnknownSender => plain("שולח לא ידוע"),
+        Msg::RightToLeft => plain("מימין לשמאל ({lang})"),
+        Msg::Close => plain("סגירה"),
+        Msg::UnreadMessages => Entry {
+            other: "{count} הודעות שלא נקראו",
+            one: Some("הודעה אחת שלא נקראה"),
+            zero: Some("אין הודעות שלא נקראו"),
+        },
+        Msg::Syncing => plain("מסנכרן"),
+        Msg::SyncingProgress => plain("מסנכרן {done} מתוך {total}"),
+        Msg::SyncComplete => plain("הסנכרון הושלם"),
+        Msg::AllDay => plain("כל היום"),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Catalogue {
     locale: String,
@@ -204,11 +409,18 @@ impl Catalogue {
     }
 
     fn localized(&self, id: Msg) -> Option<Entry> {
-        // Extension point for translated locales. Every English variant
-        // (en-US, en-GB, ...) shares the en-US text; others fall back to it.
-        language(&self.locale)
-            .eq_ignore_ascii_case("en")
-            .then(|| english(id))
+        // Every English variant (en-US, en-GB, ...) shares the en-US text;
+        // unsupported languages fall back to it as well.
+        let lang = language(&self.locale).to_ascii_lowercase();
+        match lang.as_str() {
+            "en" => Some(english(id)),
+            "de" => Some(de(id)),
+            "fr" => Some(fr(id)),
+            "es" => Some(es(id)),
+            "ar" => Some(ar(id)),
+            "he" | "iw" => Some(he(id)),
+            _ => None,
+        }
     }
 }
 
@@ -290,6 +502,20 @@ impl Locale {
             .find(|value| !value.trim().is_empty())
             .map(|value| Self::parse(&value))
             .unwrap_or_default()
+    }
+
+    /// Text direction of the UI language.
+    pub(crate) fn direction(&self) -> TextDirection {
+        match language(&self.tag).to_ascii_lowercase().as_str() {
+            "ar" | "he" | "iw" | "fa" | "ur" | "ps" | "sd" | "yi" | "dv" | "ug" => {
+                TextDirection::Rtl
+            }
+            _ => TextDirection::Ltr,
+        }
+    }
+
+    pub(crate) fn is_rtl(&self) -> bool {
+        self.direction() == TextDirection::Rtl
     }
 
     pub(crate) fn time<Tz: TimeZone>(&self, value: &DateTime<Tz>) -> String
@@ -410,6 +636,11 @@ pub(crate) fn current_locale() -> &'static Locale {
             Locale::from_env()
         }
     })
+}
+
+/// True when the active UI locale lays out right to left.
+pub(crate) fn ui_is_rtl() -> bool {
+    current_locale().is_rtl()
 }
 
 fn parse_local(value: &str) -> Option<DateTime<Local>> {
@@ -575,11 +806,100 @@ mod tests {
         assert_eq!(text, "Syncing 3 of 10");
     }
 
+    const LOCALES: [&str; 5] = ["de", "fr", "es", "ar", "he"];
+
     #[test]
     fn unknown_locale_falls_back_to_english() {
-        let c = Catalogue::new("fr-FR");
-        assert_eq!(c.locale(), "fr-FR");
+        let c = Catalogue::new("xx-XX");
+        assert_eq!(c.locale(), "xx-XX");
         assert_eq!(c.get(Msg::SignIn, &Args::new()), "Sign in");
+        let fr = Catalogue::new("fr-FR");
+        assert_eq!(fr.get(Msg::SignIn, &Args::new()), "Se connecter");
+    }
+
+    #[test]
+    fn every_message_is_translated_in_every_locale() {
+        for loc in LOCALES {
+            let c = Catalogue::new(loc);
+            for id in Msg::ALL {
+                assert!(!c.get(id, &Args::new()).is_empty(), "{loc} {id:?}");
+                let translated = c.localized(id).expect("locale supported");
+                let source = english(id);
+                assert!(!translated.other.is_empty(), "{loc} {id:?}");
+                assert_eq!(
+                    translated.one.is_some(),
+                    source.one.is_some(),
+                    "{loc} {id:?}"
+                );
+                assert_eq!(
+                    translated.zero.is_some(),
+                    source.zero.is_some(),
+                    "{loc} {id:?}"
+                );
+            }
+            let en = Catalogue::new("en-US");
+            assert_ne!(
+                c.get(Msg::SignIn, &Args::new()),
+                en.get(Msg::SignIn, &Args::new())
+            );
+        }
+    }
+
+    #[test]
+    fn placeholders_are_preserved_in_every_locale() {
+        for loc in LOCALES {
+            let c = Catalogue::new(loc);
+            for id in Msg::ALL {
+                let source = english(id);
+                let translated = c.localized(id).expect("locale supported");
+                let pairs = [
+                    (Some(source.other), Some(translated.other)),
+                    (source.one, translated.one),
+                    (source.zero, translated.zero),
+                ];
+                for (src, tr) in pairs {
+                    let (src, tr) = (src.unwrap_or(""), tr.unwrap_or(""));
+                    for ph in ["{count}", "{done}", "{total}", "{lang}"] {
+                        if src.contains(ph) {
+                            assert!(tr.contains(ph), "{loc} {id:?} {ph}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plurals_work_in_every_locale() {
+        for loc in LOCALES {
+            let c = Catalogue::new(loc);
+            let get = |n| c.get(Msg::UnreadMessages, &Args::new().count(n));
+            assert!(get(7).contains('7'), "{loc}");
+            assert!(get(1).contains('1') || loc == "he", "{loc}");
+            assert_ne!(get(0), get(7), "{loc}");
+            assert_ne!(get(1), get(7), "{loc}");
+        }
+        let de = Catalogue::new("de-DE");
+        let one = de.get(Msg::UnreadMessages, &Args::new().count(1));
+        assert_eq!(one, "1 ungelesene Nachricht");
+        let progress = Catalogue::new("fr").get(
+            Msg::SyncingProgress,
+            &Args::new().arg("done", 3).arg("total", 10),
+        );
+        assert_eq!(progress, "Synchronisation 3 sur 10");
+    }
+
+    #[test]
+    fn locale_direction_and_rtl_helpers() {
+        for tag in ["ar", "ar-EG", "he_IL.UTF-8", "fa-IR", "ur"] {
+            let l = Locale::parse(tag);
+            assert!(l.is_rtl(), "{tag}");
+            assert_eq!(l.direction(), TextDirection::Rtl);
+        }
+        for tag in ["en-US", "de-DE", "fr", "es-MX", "ja"] {
+            assert!(!Locale::parse(tag).is_rtl(), "{tag}");
+        }
+        assert!(!ui_is_rtl(), "tests pin en-US");
     }
 
     #[test]

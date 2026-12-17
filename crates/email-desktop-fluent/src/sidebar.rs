@@ -191,6 +191,7 @@ impl Render for SidebarPlaceholder {
                             .child(
                                 div()
                                     .flex()
+                                    .when(ui_is_rtl(), |row| row.flex_row_reverse())
                                     .items_center()
                                     .gap(px(6.0))
                                     .child(

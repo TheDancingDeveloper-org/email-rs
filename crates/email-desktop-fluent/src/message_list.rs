@@ -217,6 +217,7 @@ impl Render for MessageListPlaceholder {
                         .rounded(px(4.0))
                         .bg(colors.neutral)
                         .flex()
+                        .when(ui_is_rtl(), |row| row.flex_row_reverse())
                         .items_center()
                         .gap(px(8.0))
                         .child(
@@ -264,6 +265,7 @@ impl Render for MessageListPlaceholder {
                         .rounded(px(4.0))
                         .bg(colors.neutral)
                         .flex()
+                        .when(ui_is_rtl(), |row| row.flex_row_reverse())
                         .items_center()
                         .gap(px(8.0))
                         .child(
