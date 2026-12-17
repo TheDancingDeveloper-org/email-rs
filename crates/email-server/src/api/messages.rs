@@ -841,6 +841,28 @@ fn dangerous_or_double_extension(filename: &str) -> bool {
             ))
 }
 
+/// Verify a `multipart/signed` message. Unsigned messages (by their cached
+/// headers) are answered without fetching the original from the provider.
+async fn message_signature(
+    raw_headers: Option<&str>,
+    provider: Option<&(String, u32, Arc<dyn MailProvider>)>,
+) -> email_types::MessageSignature {
+    let Some(raw_headers) = raw_headers.filter(|h| crate::signature::headers_declare_signed(h))
+    else {
+        return email_types::MessageSignature::default();
+    };
+    let Some((folder, uid, provider)) = provider else {
+        return crate::signature::unavailable(raw_headers, "original message is unavailable");
+    };
+    match provider.fetch_raw_message(folder, *uid).await {
+        Ok(raw) => crate::signature::verify_message(&raw, crate::signature::trust_store()),
+        Err(error) => {
+            tracing::warn!("signature check could not fetch the message: {}", error);
+            crate::signature::unavailable(raw_headers, "original message could not be fetched")
+        }
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 struct MessageTrustSignals {
     authentication_results: MessageAuthenticationResults,
@@ -1396,6 +1418,7 @@ pub async fn get_message(
     let attachments = load_message_attachments(&state.pool, &message_id).await?;
     let body_headers = body.as_ref().and_then(|body| body.raw_headers.clone());
     let trust_signals = message_trust_signals(body_headers.as_deref(), msg.from_email.as_deref());
+    let signature = message_signature(body_headers.as_deref(), provider.as_ref()).await;
 
     let result = serde_json::json!({
         "id": msg.id,
@@ -1427,6 +1450,7 @@ pub async fn get_message(
         "authenticationResults": trust_signals.authentication_results,
         "fromReplyToDomainMismatch": trust_signals.from_reply_to_domain_mismatch,
         "displayNameSpoofing": trust_signals.display_name_spoofing,
+        "signature": signature,
         "listUnsubscribe": body_headers
             .as_deref()
             .and_then(super::unsubscribe::parse_list_unsubscribe),

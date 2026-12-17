@@ -289,6 +289,7 @@ mod tests {
                 ..Default::default()
             }),
             authentication_results: Default::default(),
+            signature: Default::default(),
             from_reply_to_domain_mismatch: false,
             display_name_spoofing: false,
             list_unsubscribe: None,
@@ -337,6 +338,7 @@ mod tests {
                 ..Default::default()
             }),
             authentication_results: Default::default(),
+            signature: Default::default(),
             from_reply_to_domain_mismatch: false,
             display_name_spoofing: false,
             list_unsubscribe: None,
@@ -460,6 +462,7 @@ mod tests {
             preview: None,
             body: None,
             authentication_results: Default::default(),
+            signature: Default::default(),
             from_reply_to_domain_mismatch: false,
             display_name_spoofing: false,
             list_unsubscribe: None,

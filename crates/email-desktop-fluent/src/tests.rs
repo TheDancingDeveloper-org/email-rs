@@ -91,6 +91,7 @@ pub(crate) fn full_message(
         body: None,
         attachments: Vec::new(),
         authentication_results: Default::default(),
+        signature: Default::default(),
         from_reply_to_domain_mismatch: false,
         display_name_spoofing: false,
         list_unsubscribe: None,
@@ -823,6 +824,78 @@ fn sender_trust_status_and_mismatch_warnings_use_server_signals() {
         Some("Sender authentication: SPF pass, DKIM failed, DMARC not reported")
     );
     assert_eq!(selected_sender_warnings(&state).len(), 1);
+}
+
+#[test]
+fn signature_badge_hidden_for_unsigned_messages() {
+    let mut state = NativeAppState::default();
+    assert_eq!(selected_signature_badge(&state), None);
+    state.selected_full_message = Some(full_message("message", "inbox", true, false));
+    assert_eq!(selected_signature_badge(&state), None);
+}
+
+#[test]
+fn signature_badge_shows_verified_signer() {
+    let badge = signature_badge(&MessageSignature {
+        status: SignatureVerificationStatus::Valid,
+        protocol: Some(SignatureProtocol::Smime),
+        signer_name: Some("Alice Example".to_string()),
+        signer_email: Some("alice@example.com".to_string()),
+        key_id: Some("01AB".to_string()),
+        detail: None,
+    })
+    .unwrap();
+    assert_eq!(badge.tone, SignatureBadgeTone::Trusted);
+    assert_eq!(badge.title, "Verified S/MIME signature");
+    assert_eq!(
+        badge.detail.as_deref(),
+        Some("Signed by Alice Example <alice@example.com> · key 01AB")
+    );
+}
+
+#[test]
+fn signature_badge_flags_invalid_unknown_and_error_states() {
+    let badge = |status, detail: Option<&str>| {
+        signature_badge(&MessageSignature {
+            status,
+            protocol: Some(SignatureProtocol::Openpgp),
+            signer_email: Some("alice@example.com".to_string()),
+            detail: detail.map(str::to_string),
+            ..MessageSignature::default()
+        })
+        .unwrap()
+    };
+
+    let invalid = badge(
+        SignatureVerificationStatus::Invalid,
+        Some("digest mismatch"),
+    );
+    assert_eq!(invalid.tone, SignatureBadgeTone::Danger);
+    assert!(invalid.title.starts_with("Invalid OpenPGP signature"));
+    assert_eq!(
+        invalid.detail.as_deref(),
+        Some("Signed by alice@example.com · digest mismatch")
+    );
+
+    let unknown = badge(SignatureVerificationStatus::UnknownKey, None);
+    assert_eq!(unknown.tone, SignatureBadgeTone::Warning);
+    assert_eq!(unknown.title, "OpenPGP signature from an untrusted key");
+
+    let error = badge(SignatureVerificationStatus::Error, Some("unreadable"));
+    assert_eq!(error.tone, SignatureBadgeTone::Warning);
+    assert_eq!(error.title, "OpenPGP signature could not be checked");
+}
+
+#[test]
+fn signature_badge_reads_selected_message() {
+    let mut state = NativeAppState::default();
+    let mut message = full_message("message", "inbox", true, false);
+    message.signature.status = SignatureVerificationStatus::Valid;
+    message.signature.protocol = Some(SignatureProtocol::Openpgp);
+    state.selected_full_message = Some(message);
+    let badge = selected_signature_badge(&state).unwrap();
+    assert_eq!(badge.tone, SignatureBadgeTone::Trusted);
+    assert_eq!(badge.detail, None);
 }
 
 #[test]

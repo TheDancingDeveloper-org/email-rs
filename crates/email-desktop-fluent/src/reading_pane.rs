@@ -1136,6 +1136,7 @@ pub(crate) fn reading_placeholder(
     let sender_email = selected_from_email(state);
     let trust_status = selected_trust_status(state);
     let sender_warnings = selected_sender_warnings(state);
+    let signature_badge = selected_signature_badge(state);
     let external_links = selected_external_links(state);
     let link_warnings = selected_link_warnings(state);
     let date = header_date_label(selected_date(state).as_deref());
@@ -1306,6 +1307,54 @@ pub(crate) fn reading_placeholder(
                                 colors.on_subtle
                             })
                             .child(status),
+                    )
+                })
+                .when_some(signature_badge, |header, badge| {
+                    let (accent, background, border) = match badge.tone {
+                        SignatureBadgeTone::Trusted => (
+                            colors.status_success,
+                            colors.status_success_bg,
+                            colors.status_success_border,
+                        ),
+                        SignatureBadgeTone::Warning => (
+                            colors.status_warning,
+                            colors.status_warning_bg,
+                            colors.status_warning_border,
+                        ),
+                        SignatureBadgeTone::Danger => (
+                            colors.status_error,
+                            colors.status_error_bg,
+                            colors.status_error_border,
+                        ),
+                    };
+                    header.child(
+                        div()
+                            .id("reading-signature-badge")
+                            .mt(px(8.0))
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(border)
+                            .bg(background)
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(typography.caption.size))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(accent)
+                                    .child(badge.title),
+                            )
+                            .when_some(badge.detail, |badge_box, detail| {
+                                badge_box.child(
+                                    div()
+                                        .text_size(px(typography.caption.size))
+                                        .text_color(colors.on_subtle)
+                                        .child(detail),
+                                )
+                            }),
                     )
                 })
                 .children(sender_warnings.into_iter().map(|warning| {
@@ -1868,6 +1917,82 @@ pub(crate) fn selected_trust_status(state: &NativeAppState) -> Option<String> {
         status(auth.dkim),
         status(auth.dmarc)
     ))
+}
+
+/// Visual tone of the reader's signature badge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignatureBadgeTone {
+    Trusted,
+    Warning,
+    Danger,
+}
+
+/// What the reader shows for a message's S/MIME or OpenPGP signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SignatureBadge {
+    pub(crate) tone: SignatureBadgeTone,
+    /// Short state, e.g. "Verified S/MIME signature".
+    pub(crate) title: String,
+    /// Signer and key details, or the reason the check failed.
+    pub(crate) detail: Option<String>,
+}
+
+/// The badge for a message signature; `None` for unsigned messages.
+pub(crate) fn signature_badge(signature: &MessageSignature) -> Option<SignatureBadge> {
+    let protocol = match signature.protocol {
+        Some(SignatureProtocol::Smime) => "S/MIME",
+        Some(SignatureProtocol::Openpgp) => "OpenPGP",
+        None => "digital",
+    };
+    let (tone, title) = match signature.status {
+        SignatureVerificationStatus::Unsigned => return None,
+        SignatureVerificationStatus::Valid => (
+            SignatureBadgeTone::Trusted,
+            format!("Verified {protocol} signature"),
+        ),
+        SignatureVerificationStatus::Invalid => (
+            SignatureBadgeTone::Danger,
+            format!("Invalid {protocol} signature: the message may have been altered"),
+        ),
+        SignatureVerificationStatus::UnknownKey => (
+            SignatureBadgeTone::Warning,
+            format!("{protocol} signature from an untrusted key"),
+        ),
+        SignatureVerificationStatus::Error => (
+            SignatureBadgeTone::Warning,
+            format!("{protocol} signature could not be checked"),
+        ),
+    };
+    let signer = match (
+        signature.signer_name.as_deref(),
+        signature.signer_email.as_deref(),
+    ) {
+        (Some(name), Some(email)) => Some(format!("{name} <{email}>")),
+        (Some(name), None) => Some(name.to_string()),
+        (None, Some(email)) => Some(email.to_string()),
+        (None, None) => None,
+    };
+    let mut parts = Vec::new();
+    if let Some(signer) = signer {
+        parts.push(format!("Signed by {signer}"));
+    }
+    if let Some(key_id) = signature.key_id.as_deref() {
+        parts.push(format!("key {key_id}"));
+    }
+    if tone != SignatureBadgeTone::Trusted {
+        if let Some(detail) = signature.detail.as_deref() {
+            parts.push(detail.to_string());
+        }
+    }
+    Some(SignatureBadge {
+        tone,
+        title,
+        detail: (!parts.is_empty()).then(|| parts.join(" · ")),
+    })
+}
+
+pub(crate) fn selected_signature_badge(state: &NativeAppState) -> Option<SignatureBadge> {
+    signature_badge(&state.selected_full_message.as_ref()?.signature)
 }
 
 pub(crate) fn selected_sender_warnings(state: &NativeAppState) -> Vec<String> {

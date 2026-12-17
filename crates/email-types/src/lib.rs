@@ -321,6 +321,62 @@ pub struct MessageAuthenticationResults {
     pub dmarc: AuthenticationResultStatus,
 }
 
+/// Signature scheme of a `multipart/signed` message (RFC 1847).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SignatureProtocol {
+    /// `application/pkcs7-signature` (S/MIME, RFC 8551).
+    Smime,
+    /// `application/pgp-signature` (PGP/MIME, RFC 3156).
+    Openpgp,
+}
+
+/// Outcome of verifying a message's cryptographic signature.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SignatureVerificationStatus {
+    /// The signature verifies against a trusted key or certificate.
+    Valid,
+    /// A known key was found, but the signature does not match the content.
+    Invalid,
+    /// The message is signed by a key or certificate that is not trusted.
+    UnknownKey,
+    /// The message carries no `multipart/signed` signature.
+    #[default]
+    Unsigned,
+    /// The signature could not be checked (malformed, unsupported, or the
+    /// original message was unavailable).
+    Error,
+}
+
+/// Signature verification result and signer details for a message.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageSignature {
+    pub status: SignatureVerificationStatus,
+    /// `None` for unsigned messages.
+    #[serde(default)]
+    pub protocol: Option<SignatureProtocol>,
+    #[serde(default)]
+    pub signer_name: Option<String>,
+    #[serde(default)]
+    pub signer_email: Option<String>,
+    /// OpenPGP fingerprint, or the S/MIME certificate serial number.
+    #[serde(default)]
+    pub key_id: Option<String>,
+    /// Human-readable reason, mainly for `invalid`, `unknown_key` and `error`.
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+impl MessageSignature {
+    pub fn is_signed(&self) -> bool {
+        self.status != SignatureVerificationStatus::Unsigned
+    }
+}
+
 /// Unsubscribe targets advertised by a message's `List-Unsubscribe` header
 /// (RFC 2369), with the RFC 8058 one-click flag from `List-Unsubscribe-Post`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -363,6 +419,8 @@ pub struct FullMessage {
     pub from_reply_to_domain_mismatch: bool,
     #[serde(default)]
     pub display_name_spoofing: bool,
+    #[serde(default)]
+    pub signature: MessageSignature,
     #[serde(default)]
     pub list_unsubscribe: Option<ListUnsubscribe>,
     #[serde(default)]
@@ -870,4 +928,27 @@ pub enum SyncEvent {
         #[serde(rename = "accountId")]
         account_id: String,
     },
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::*;
+
+    #[test]
+    fn signature_status_serializes_snake_case_and_defaults_unsigned() {
+        let signature = MessageSignature {
+            status: SignatureVerificationStatus::UnknownKey,
+            protocol: Some(SignatureProtocol::Openpgp),
+            ..MessageSignature::default()
+        };
+        let json = serde_json::to_value(&signature).unwrap();
+        assert_eq!(json["status"], "unknown_key");
+        assert_eq!(json["protocol"], "openpgp");
+        let missing: MessageSignature = serde_json::from_str(r#"{"status":"unsigned"}"#).unwrap();
+        assert!(!missing.is_signed());
+        assert_eq!(
+            MessageSignature::default().status,
+            SignatureVerificationStatus::Unsigned
+        );
+    }
 }
