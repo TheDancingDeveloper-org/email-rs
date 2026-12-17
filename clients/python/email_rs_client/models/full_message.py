@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ..models.message_attachment import MessageAttachment
     from ..models.message_authentication_results import MessageAuthenticationResults
     from ..models.message_body import MessageBody
+    from ..models.message_signature import MessageSignature
 
 
 T = TypeVar("T", bound="FullMessage")
@@ -43,6 +44,7 @@ class FullMessage:
         list_unsubscribe (ListUnsubscribe | None | Unset):
         message_id (None | str | Unset):
         preview (None | str | Unset):
+        signature (MessageSignature | Unset): Signature verification result and signer details for a message.
         subject (None | str | Unset):
         thread_id (None | str | Unset):
         to (None | str | Unset):
@@ -69,6 +71,7 @@ class FullMessage:
     list_unsubscribe: ListUnsubscribe | None | Unset = UNSET
     message_id: None | str | Unset = UNSET
     preview: None | str | Unset = UNSET
+    signature: MessageSignature | Unset = UNSET
     subject: None | str | Unset = UNSET
     thread_id: None | str | Unset = UNSET
     to: None | str | Unset = UNSET
@@ -159,6 +162,10 @@ class FullMessage:
         else:
             preview = self.preview
 
+        signature: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.signature, Unset):
+            signature = self.signature.to_dict()
+
         subject: None | str | Unset
         if isinstance(self.subject, Unset):
             subject = UNSET
@@ -215,6 +222,8 @@ class FullMessage:
             field_dict["messageId"] = message_id
         if preview is not UNSET:
             field_dict["preview"] = preview
+        if signature is not UNSET:
+            field_dict["signature"] = signature
         if subject is not UNSET:
             field_dict["subject"] = subject
         if thread_id is not UNSET:
@@ -230,6 +239,7 @@ class FullMessage:
         from ..models.message_attachment import MessageAttachment  # noqa: PLC0415
         from ..models.message_authentication_results import MessageAuthenticationResults  # noqa: PLC0415
         from ..models.message_body import MessageBody  # noqa: PLC0415
+        from ..models.message_signature import MessageSignature  # noqa: PLC0415
 
         d = dict(src_dict)
         account_id = d.pop("accountId")
@@ -351,6 +361,13 @@ class FullMessage:
 
         preview = _parse_preview(d.pop("preview", UNSET))
 
+        _signature = d.pop("signature", UNSET)
+        signature: MessageSignature | Unset
+        if isinstance(_signature, Unset):
+            signature = UNSET
+        else:
+            signature = MessageSignature.from_dict(_signature)
+
         def _parse_subject(data: object) -> None | str | Unset:
             if data is None:
                 return data
@@ -400,6 +417,7 @@ class FullMessage:
             list_unsubscribe=list_unsubscribe,
             message_id=message_id,
             preview=preview,
+            signature=signature,
             subject=subject,
             thread_id=thread_id,
             to=to,

@@ -13,11 +13,11 @@ use email_types::{
     CalendarEvent, CancelOutboxResponse, Contact, ContactSyncRequest, ContactSyncResult,
     CreateAccount, CreateFolder, CreateIdentity, CreateLabelBody, CreateRuleBody, CreateWebhook,
     DraftRequest, DraftResponse, EventLink, Folder, FullMessage, Identity, Label, ListUnsubscribe,
-    Message, MessageAttachment, MessageAuthenticationResults, MoveMessageRequest,
+    Message, MessageAttachment, MessageAuthenticationResults, MessageSignature, MoveMessageRequest,
     MoveMessageResponse, OutboxItem, PatchFolder, PatchMessageRequest, RenameFolder, RuleDto,
-    SearchResponse, SendRequest, SendResponse, SnoozeRequest, StatusResponse, SuggestResponse,
-    UpdateAccount, UpdateIdentity, UpdateLabelBody, UpdateRuleBody, UpdateWebhook,
-    VacationSettings, VacationStatus, Webhook,
+    SearchResponse, SendRequest, SendResponse, SignatureProtocol, SignatureVerificationStatus,
+    SnoozeRequest, StatusResponse, SuggestResponse, UpdateAccount, UpdateIdentity, UpdateLabelBody,
+    UpdateRuleBody, UpdateWebhook, VacationSettings, VacationStatus, Webhook,
 };
 
 use super::discovery::{DiscoveryRequest, DiscoveryResponse};
@@ -890,6 +890,9 @@ fn doc_events() {}
         MessageAttachment,
         MessageAuthenticationResults,
         AuthenticationResultStatus,
+        MessageSignature,
+        SignatureProtocol,
+        SignatureVerificationStatus,
         PatchMessageRequest,
         BulkRequest,
         BulkResponse,

@@ -17,6 +17,7 @@ pub mod queue;
 pub mod rules;
 pub mod sanitize;
 pub mod search_index;
+pub mod signature;
 pub mod smtp;
 pub mod state;
 pub mod sync;

@@ -58,6 +58,7 @@ from .message import Message
 from .message_attachment import MessageAttachment
 from .message_authentication_results import MessageAuthenticationResults
 from .message_body import MessageBody
+from .message_signature import MessageSignature
 from .message_suggestion import MessageSuggestion
 from .move_message_request import MoveMessageRequest
 from .move_message_response import MoveMessageResponse
@@ -73,6 +74,8 @@ from .rule_dto import RuleDto
 from .search_response import SearchResponse
 from .send_request import SendRequest
 from .send_response import SendResponse
+from .signature_protocol import SignatureProtocol
+from .signature_verification_status import SignatureVerificationStatus
 from .snooze_request import SnoozeRequest
 from .status_response import StatusResponse
 from .suggest_response import SuggestResponse
@@ -147,6 +150,7 @@ __all__ = (
     "MessageAttachment",
     "MessageAuthenticationResults",
     "MessageBody",
+    "MessageSignature",
     "MessageSuggestion",
     "MoveMessageRequest",
     "MoveMessageResponse",
@@ -162,6 +166,8 @@ __all__ = (
     "SearchResponse",
     "SendRequest",
     "SendResponse",
+    "SignatureProtocol",
+    "SignatureVerificationStatus",
     "SnoozeRequest",
     "StatusResponse",
     "SuggestResponse",

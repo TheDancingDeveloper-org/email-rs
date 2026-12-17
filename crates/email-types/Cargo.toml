@@ -13,3 +13,6 @@ sqlx = { version = "0.8", features = ["sqlite", "chrono", "uuid"], optional = tr
 [features]
 default = []
 server = ["dep:sqlx"]
+
+[dev-dependencies]
+serde_json = "1"

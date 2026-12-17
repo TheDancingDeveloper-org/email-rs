@@ -48,6 +48,14 @@ sha2 = "0.11"
 email-types = { path = "../email-types", features = ["server"] }
 utoipa = { version = "5", features = ["chrono"] }
 ammonia = "4.2.4"
+sha2_010 = { version = "0.10", package = "sha2" }
+pgp = "0.22"
+cms = "0.2"
+x509-cert = { version = "0.2", features = ["pem"] }
+der = "0.7"
+spki = "0.7"
+rsa = "0.9"
+p256 = { version = "0.13", features = ["ecdsa"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tray-icon = "0.25"
@@ -71,3 +79,5 @@ tempfile = "3"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+rand = "0.8"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
