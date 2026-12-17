@@ -49,7 +49,7 @@ jobs:
           while IFS= read -r f; do
             case "$f" in
               .github/workflows/release.yml|.github/workflows/release-dry-run.yml|Dockerfile|\
-              frontend/*|crates/*|Cargo.toml|Cargo.lock|clients/python/*|scripts/*|\
+              frontend/*|crates/*|Cargo.toml|Cargo.lock|clients/python/*|scripts/*|packaging/*|\
               .github/actionlint.yaml)
                 release=true
                 echo "release path changed: $f"

@@ -53,7 +53,7 @@ Installed-Size: ${installed_kb}
 Depends: libc6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libfontconfig1, libfreetype6, libvulkan1 | mesa-vulkan-drivers
 Section: mail
 Priority: optional
-Homepage: https://github.com/thedancingdeveloper-org/email-rs
+Homepage: https://github.com/TheDancingDeveloper-org/email-rs
 Description: Native Fluent desktop client for email-rs
  Fluent-style desktop mail and calendar client with an embedded email-rs server.
 EOF

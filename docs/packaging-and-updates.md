@@ -70,7 +70,7 @@ which produces `<file>.sigstore.json` bundles. To verify one:
 
 ```sh
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/thedancingdeveloper-org/email-rs/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-identity-regexp '(?i)^https://github\.com/TheDancingDeveloper-org/email-rs/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing
 ```
