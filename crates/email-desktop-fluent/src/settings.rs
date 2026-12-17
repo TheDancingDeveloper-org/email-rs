@@ -1046,6 +1046,17 @@ pub(crate) fn settings_general_body(
             colors.on_subtle,
             |state| state.notify_inbox_only = !state.notify_inbox_only,
         ))
+        .child(settings_section_title("Crash reports", cx))
+        .child(settings_preference_checkbox(
+            state_entity,
+            "settings-crash-reporting",
+            "Save crash reports locally",
+            "Off by default. Writes a redacted report to this device after a crash; nothing is uploaded.",
+            state.crash_reporting_enabled,
+            colors.on_subtle,
+            |state| state.crash_reporting_enabled = !state.crash_reporting_enabled,
+        ))
+        .child(settings_crash_reports_panel(state_entity, colors.on_subtle))
         .children(state.accounts.iter().map(|account| {
             settings_account_mute_checkbox(
                 state_entity,
@@ -1150,6 +1161,42 @@ pub(crate) fn toggle_notify_mute(state: &mut NativeAppState, account_id: &str) {
     if !state.notify_muted_accounts.remove(account_id) {
         state.notify_muted_accounts.insert(account_id.to_string());
     }
+}
+
+fn settings_crash_reports_panel(
+    state_entity: &Entity<NativeAppState>,
+    subtle_color: Hsla,
+) -> gpui::Div {
+    let dir = crash_dir();
+    let count = list_reports(&dir).len();
+    let latest = latest_report(&dir);
+    let state_entity = state_entity.clone();
+    let mut panel = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(div().text_color(subtle_color).child(format!(
+            "{count} saved report(s) in {}",
+            dir.display()
+        )));
+    if let Some(text) = latest {
+        panel = panel.child(
+            div()
+                .text_color(subtle_color)
+                .child(text.lines().take(8).collect::<Vec<_>>().join("\n")),
+        );
+    }
+    panel.child(
+        Button::new("settings-crash-clear")
+            .label("Clear crash reports")
+            .appearance(ButtonAppearance::Subtle)
+            .size(ButtonSize::Compact)
+            .disabled(count == 0)
+            .on_click(move |_, _, app_cx| {
+                clear_reports(&crash_dir());
+                state_entity.update(app_cx, |_, cx| cx.notify());
+            }),
+    )
 }
 
 fn settings_preference_checkbox(

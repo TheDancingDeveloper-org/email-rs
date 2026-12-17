@@ -107,6 +107,7 @@ pub(crate) fn parse_native_preferences(raw: &str) -> NativePreferences {
             "reply_all_default" => preferences.reply_all_default = parse_bool(value),
             "conversation_view" => preferences.conversation_view = parse_bool(value),
             "notifications_enabled" => preferences.notifications_enabled = parse_bool(value),
+            "crash_reporting_enabled" => preferences.crash_reporting_enabled = parse_bool(value),
             "notify_inbox_only" => preferences.notify_inbox_only = parse_bool(value),
             "notify_muted_accounts" => {
                 preferences.notify_muted_accounts = value
@@ -133,7 +134,7 @@ pub(crate) fn parse_native_preferences(raw: &str) -> NativePreferences {
 
 pub(crate) fn serialize_native_preferences(preferences: &NativePreferences) -> String {
     let mut out = format!(
-        "theme={}\ndensity={}\nemail_sidebar_w={}\nemail_msglist_w={}\nremote_image_allowlist={}\nundo_window_secs={}\nmark_read_delay_secs={}\nreply_all_default={}\nconversation_view={}\nnotifications_enabled={}\nnotify_inbox_only={}\nnotify_muted_accounts={}\n",
+        "theme={}\ndensity={}\nemail_sidebar_w={}\nemail_msglist_w={}\nremote_image_allowlist={}\nundo_window_secs={}\nmark_read_delay_secs={}\nreply_all_default={}\nconversation_view={}\nnotifications_enabled={}\nnotify_inbox_only={}\nnotify_muted_accounts={}\ncrash_reporting_enabled={}\n",
         preferences.theme.as_str(),
         preferences.density_level.min(8),
         preferences.layout.sidebar_width,
@@ -155,7 +156,8 @@ pub(crate) fn serialize_native_preferences(preferences: &NativePreferences) -> S
             .iter()
             .cloned()
             .collect::<Vec<_>>()
-            .join(",")
+            .join(","),
+        preferences.crash_reporting_enabled
     );
     for (id, keystroke) in &preferences.key_overrides {
         out.push_str(&format!("key.{id}={keystroke}\n"));
@@ -219,6 +221,7 @@ pub(crate) fn update_native_preferences(
     let preferences = state_entity.update(app_cx, |state, cx| {
         update(state);
         set_defer_mark_read(state.mark_read_delay_secs > 0);
+        set_crash_reporting_enabled(state.crash_reporting_enabled);
         cx.notify();
         NativePreferences::from_state(state)
     });
