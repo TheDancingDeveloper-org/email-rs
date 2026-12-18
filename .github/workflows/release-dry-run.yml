@@ -23,7 +23,7 @@ jobs:
   # Cheap path check. Schedule and dispatch always run the dry run; a PR runs
   # it only when it touches the release packaging path.
   changes:
-    runs-on: [self-hosted]
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 10
     outputs:
       release: ${{ steps.filter.outputs.release }}
@@ -494,7 +494,7 @@ jobs:
   release-dry-run:
     needs: [changes, dry-run, server-binaries, desktop-binaries, checksum-assets]
     if: always()
-    runs-on: [self-hosted]
+    runs-on: [self-hosted, Linux]
     timeout-minutes: 5
     steps:
       - name: Check job results
