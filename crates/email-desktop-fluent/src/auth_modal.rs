@@ -132,15 +132,19 @@ pub(crate) fn start_native_auth(
         )
     });
     let task = app_cx.background_executor().spawn(async move {
-        let client = EmailClient::new(&base_url)?;
-        let session = if setup {
-            client.bootstrap(&username, &password).await?
-        } else {
-            client.login(&username, &password).await?
-        };
-        let token = session
-            .token
-            .ok_or_else(|| anyhow!("server did not return a bearer token"))?;
+        // gpui's executor threads have no tokio reactor; drive the HTTP calls
+        // on a runtime we own, then reload accounts (which builds its own).
+        let token = block_on_tokio(async {
+            let client = EmailClient::new(&base_url)?;
+            let session = if setup {
+                client.bootstrap(&username, &password).await?
+            } else {
+                client.login(&username, &password).await?
+            };
+            session
+                .token
+                .ok_or_else(|| anyhow!("server did not return a bearer token"))
+        })??;
         set_default_bearer_token(Some(token.clone()));
         save_native_auth_token(&token)?;
         let loaded = reload_accounts(base_url)?;
