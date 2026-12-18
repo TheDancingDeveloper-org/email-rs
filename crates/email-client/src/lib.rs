@@ -24,6 +24,11 @@ pub fn set_default_bearer_token(token: Option<String>) {
         .expect("bearer token lock") = token;
 }
 
+/// Whether a session token is set, i.e. authenticated calls can succeed.
+pub fn has_default_bearer_token() -> bool {
+    default_bearer_token().is_some()
+}
+
 fn default_bearer_token() -> Option<String> {
     DEFAULT_BEARER_TOKEN
         .get_or_init(|| RwLock::new(None))

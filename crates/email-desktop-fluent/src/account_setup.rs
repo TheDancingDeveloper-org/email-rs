@@ -529,15 +529,29 @@ pub(crate) fn account_setup_form_body(
                     cx,
                 ))),
         )
-        .child(account_setup_field(
-            if is_manual {
-                "IMAP password"
-            } else {
-                "App password"
-            },
-            modal.imap_password_input.clone(),
-            cx,
-        ))
+        .child(
+            div()
+                .flex()
+                .items_end()
+                .gap(px(10.0))
+                .child(div().flex_1().min_w_0().child(account_setup_field(
+                    if is_manual {
+                        "IMAP password"
+                    } else {
+                        "App password"
+                    },
+                    modal.imap_password_input.clone(),
+                    cx,
+                )))
+                .child(password_visibility_button(
+                    "account-setup-password-visibility",
+                    [
+                        modal.imap_password_input.clone(),
+                        modal.smtp_password_input.clone(),
+                    ],
+                    cx,
+                )),
+        )
         .child(
             div()
                 .flex()
@@ -625,7 +639,7 @@ pub(crate) fn account_setup_form_body(
                 .child(
                     Button::new("account-setup-submit")
                         .label(if modal.submitting {
-                            "Adding..."
+                            "Connecting..."
                         } else {
                             "Add account"
                         })

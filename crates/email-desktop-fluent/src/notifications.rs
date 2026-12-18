@@ -120,7 +120,7 @@ pub(crate) fn show_desktop_notification(notification: &DesktopNotification) -> R
 
     #[cfg(target_os = "windows")]
     {
-        Command::new("powershell")
+        background_command("powershell")
             .args([
                 "-NoProfile",
                 "-NonInteractive",

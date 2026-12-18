@@ -560,6 +560,15 @@ pub(crate) fn start_sync_complete_refresh(state_entity: &Entity<NativeAppState>,
                     sync_window_title(state, cx);
                     cx.notify();
                 });
+                // The first sync just brought in the folders: open the inbox.
+                async_cx.update(|app_cx| {
+                    let state = state_entity.read(app_cx);
+                    if state.selected_view == SelectedView::Mail
+                        && NativeMessageSource::from_state(state).is_none()
+                    {
+                        go_to_special_folder(&state_entity, "inbox", app_cx);
+                    }
+                });
             }
         })
         .detach();

@@ -15,6 +15,7 @@ mod compose;
 mod compose_view;
 mod conversation;
 mod crash_report;
+mod credential_key;
 mod export;
 mod i18n;
 mod invite_card;
@@ -38,6 +39,7 @@ mod sync_events;
 mod system;
 mod thread_stack;
 mod update_check;
+mod windows_shell;
 
 #[allow(unused_imports)]
 use account_actions::*;
@@ -66,6 +68,7 @@ use compose_view::*;
 use conversation::*;
 #[allow(unused_imports)]
 use crash_report::*;
+use credential_key::*;
 #[allow(unused_imports)]
 use export::*;
 use i18n::*;
@@ -109,6 +112,7 @@ use sync_events::*;
 use system::*;
 #[allow(unused_imports)]
 use thread_stack::*;
+use windows_shell::*;
 
 fn main() -> Result<()> {
     // SQLite creates the database, WAL, SHM and migration backups with the
@@ -122,6 +126,15 @@ fn main() -> Result<()> {
     install_panic_hook();
     tracing::info!("email-desktop-fluent {}", build_info::summary());
 
+    let result = run();
+    if let Err(err) = &result {
+        tracing::error!("email-rs could not start: {err:#}");
+        show_startup_error(err);
+    }
+    result
+}
+
+fn run() -> Result<()> {
     let cfg = Config::from_env();
     if should_run_headless() {
         tracing::info!("starting email-desktop-fluent in headless server-only mode");
@@ -131,6 +144,17 @@ fn main() -> Result<()> {
 
     let port = cfg.port;
     let bind_addr = cfg.bind_addr();
+    if address_in_use(&bind_addr) {
+        if activate_running_window() {
+            tracing::info!("email-rs is already running; showed its window");
+            return Ok(());
+        }
+        anyhow::bail!(
+            "Port {port} is already in use by another program. Close that program and try again."
+        );
+    }
+    ensure_credential_key()?;
+    let database_url = cfg.database_url.clone();
     let server_errors = start_server_thread(cfg);
     wait_for_server(&bind_addr, &server_errors)?;
 
@@ -140,6 +164,7 @@ fn main() -> Result<()> {
     let mut initial_state = NativeAppState {
         api_base_url: base_url.clone(),
         auth_required: stored_token.is_none(),
+        first_run_setup: !app_user_exists(&database_url),
         ..NativeAppState::default()
     };
     let preferences = load_native_preferences();
@@ -183,7 +208,9 @@ fn main() -> Result<()> {
                 }
             }
         });
-        start_initial_account_load(&state_entity, cx);
+        if !initial_state.auth_required {
+            start_initial_account_load(&state_entity, cx);
+        }
 
         let modal_host = cx.new(ModalHost::new);
         let sidebar = cx.new({
@@ -308,6 +335,8 @@ fn init_tracing() {
         .try_init();
 }
 
+#[cfg(test)]
+mod first_run_tests;
 #[cfg(test)]
 mod gui_tests;
 #[cfg(test)]

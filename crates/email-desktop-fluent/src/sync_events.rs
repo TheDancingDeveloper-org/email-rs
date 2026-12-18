@@ -17,6 +17,11 @@ pub(crate) fn start_sync_events_thread(base_url: String, updates: Sender<NativeS
         };
 
         loop {
+            // Signed out: the stream would only answer 401.
+            if !email_client::has_default_bearer_token() {
+                thread::sleep(Duration::from_millis(500));
+                continue;
+            }
             if updates.send(NativeSyncUpdate::Connecting).is_err() {
                 break;
             }
