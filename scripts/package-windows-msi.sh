@@ -42,7 +42,11 @@ cp "$src/installer.wxs" "$src/license.rtf" "$work/"
 cp -R "$staging" "$work/staging"
 
 if [ -n "${WIX_EXT_DIR:-}" ]; then
-  ext="$WIX_EXT_DIR/WixToolset.UI.wixext.dll"
+  ext_src="$WIX_EXT_DIR"
+  if command -v cygpath >/dev/null 2>&1; then ext_src="$(cygpath -u "$WIX_EXT_DIR")"; fi
+  mkdir -p "$work/ext"
+  cp "$ext_src/WixToolset.UI.wixext.dll" "$work/ext/"
+  ext=ext/WixToolset.UI.wixext.dll
 else
   ext=WixToolset.UI.wixext
 fi
