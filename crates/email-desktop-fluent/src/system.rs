@@ -1,13 +1,11 @@
 use crate::prelude::*;
+#[cfg(target_os = "windows")]
+use crate::shell_open;
 
 pub(crate) fn open_url_in_browser(url: &str) -> Result<()> {
     #[cfg(target_os = "windows")]
     {
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn()
-            .context("launch default browser")?;
-        return Ok(());
+        return shell_open(std::ffi::OsStr::new(url)).context("launch default browser");
     }
 
     #[cfg(target_os = "macos")]
@@ -37,12 +35,7 @@ pub(crate) fn open_url_in_browser(url: &str) -> Result<()> {
 pub(crate) fn open_path_with_system(path: &Path) -> Result<()> {
     #[cfg(target_os = "windows")]
     {
-        Command::new("cmd")
-            .args(["/C", "start", ""])
-            .arg(path)
-            .spawn()
-            .with_context(|| format!("open {}", path.display()))?;
-        return Ok(());
+        return shell_open(path.as_os_str()).with_context(|| format!("open {}", path.display()));
     }
 
     #[cfg(target_os = "macos")]
@@ -89,6 +82,17 @@ pub(crate) fn shared_runtime() -> &'static tokio::runtime::Runtime {
 /// runtime's async context.
 pub(crate) fn block_on_tokio<T>(future: impl std::future::Future<Output = T>) -> Result<T> {
     Ok(shared_runtime().handle().block_on(future))
+}
+
+/// Whether the embedded server's database already has its user. If it can't be
+/// read, assume it does: the sign-in form can still switch to setup.
+pub(crate) fn app_user_exists(database_url: &str) -> bool {
+    block_on_tokio(email_server::auth::app::app_user_exists(database_url))
+        .and_then(|result| result)
+        .unwrap_or_else(|err| {
+            tracing::warn!("could not check for an existing user: {err:#}");
+            true
+        })
 }
 
 /// Directory for the desktop log file.

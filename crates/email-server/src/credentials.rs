@@ -190,6 +190,13 @@ fn decrypt(key: &[u8; 32], envelope: &[u8]) -> Result<String> {
         .map_err(|_| AppError::Auth("decrypted provider credential is not UTF-8".to_string()))
 }
 
+/// A new random value for `EMAIL_RS_CREDENTIAL_KEY`.
+pub fn generate_key() -> String {
+    let mut key = [0_u8; 32];
+    OsRng.fill_bytes(&mut key);
+    STANDARD.encode(key)
+}
+
 /// Encrypt `plaintext` with the current key. Always encrypts: input that
 /// merely looks like an envelope is treated as plaintext.
 pub fn seal(plaintext: &str) -> Result<String> {

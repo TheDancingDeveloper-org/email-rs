@@ -251,6 +251,22 @@ struct SessionRow {
     kind: String,
 }
 
+/// Whether the database at `database_url` already has its application user.
+/// Read-only, for the desktop app to choose between setup and sign-in.
+pub async fn app_user_exists(database_url: &str) -> anyhow::Result<bool> {
+    use sqlx::{ConnectOptions as _, Connection as _};
+    let mut db = database_url
+        .parse::<sqlx::sqlite::SqliteConnectOptions>()?
+        .read_only(true)
+        .connect()
+        .await?;
+    let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM app_users")
+        .fetch_one(&mut db)
+        .await?;
+    db.close().await?;
+    Ok(users > 0)
+}
+
 pub async fn bootstrap_from_env(pool: &SqlitePool) -> anyhow::Result<()> {
     let Some(password) = std::env::var("EMAIL_RS_BOOTSTRAP_PASSWORD")
         .ok()

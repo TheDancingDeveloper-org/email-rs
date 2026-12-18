@@ -265,6 +265,8 @@ pub(crate) struct NativeAppState {
     pub(crate) show_shortcut_help: bool,
     pub(crate) api_base_url: String,
     pub(crate) auth_required: bool,
+    /// No application user exists yet: open the sign-in form in setup mode.
+    pub(crate) first_run_setup: bool,
     pub(crate) theme: ThemeMode,
     pub(crate) density: DensityTokens,
     pub(crate) layout: NativeLayoutPreferences,
@@ -334,6 +336,7 @@ impl Default for NativeAppState {
             show_shortcut_help: false,
             api_base_url: String::new(),
             auth_required: true,
+            first_run_setup: false,
             theme: ThemeMode::Dark,
             density: DensityTokens::default(),
             layout: NativeLayoutPreferences::default(),

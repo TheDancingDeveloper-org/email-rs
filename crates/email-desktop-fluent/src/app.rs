@@ -290,6 +290,11 @@ impl Render for EmailDesktopApp {
         let auth_required = self.state.read(cx).auth_required;
         div()
             .id("email-desktop-fluent-root")
+            .key_context(if auth_required {
+                "SignIn"
+            } else {
+                MAIL_APP_CONTEXT
+            })
             .size_full()
             .on_action(
                 cx.listener(|app: &mut EmailDesktopApp, _: &TogglePalette, _, cx| {
@@ -482,11 +487,15 @@ impl Render for EmailDesktopApp {
                         ),
                 )
             })
-            .child(self.palette.clone())
-            .child(self.account_setup_modal.clone())
-            .child(self.advanced_search_modal.clone())
-            .child(self.settings_modal.clone())
-            .child(self.auth_modal.clone())
+            // Signed out, only the sign-in screen exists: anything rendered
+            // behind it could still take focus or clicks.
+            .when(!auth_required, |root| {
+                root.child(self.palette.clone())
+                    .child(self.account_setup_modal.clone())
+                    .child(self.advanced_search_modal.clone())
+                    .child(self.settings_modal.clone())
+            })
+            .when(auth_required, |root| root.child(self.auth_modal.clone()))
     }
 }
 

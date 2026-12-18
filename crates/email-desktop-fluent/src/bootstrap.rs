@@ -32,7 +32,9 @@ actions!(
 pub(crate) const APP_TITLE: &str = "email-rs FluentGUI";
 pub(crate) const APP_ID: &str = "org.email-rs.desktop.fluent";
 pub(crate) const APP_ICON_PATH: &str = "icons/email-rs.svg";
-pub(crate) const SERVER_READY_TIMEOUT: Duration = Duration::from_secs(10);
+/// Only a backstop: a server that exits is reported at once. The first start
+/// creates the database, which took 13 s on a busy disk right after an install.
+pub(crate) const SERVER_READY_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const NATIVE_SETTINGS_ENV: &str = "EMAIL_RS_FLUENT_SETTINGS_PATH";
 pub(crate) const NATIVE_SETTINGS_FILE: &str = "fluentgui-settings.conf";
 pub(crate) const NATIVE_AUTH_FILE: &str = "fluentgui-session.token";
@@ -283,30 +285,73 @@ pub(crate) fn native_key_binding_specs() -> Vec<(String, NativeKeyAction)> {
     native_key_binding_specs_with(&BTreeMap::new())
 }
 
+/// Context of the app root while signed in. No shortcut runs on the sign-in
+/// screen, where it would act on the hidden workspace.
+pub(crate) const MAIL_APP_CONTEXT: &str = "MailApp";
+
+/// Shortcuts that type a character ("r", "/", "g i") must not fire while a text
+/// field has focus, or the letter never reaches the field. They also stay off
+/// inside the app's own dialogs.
+const PLAIN_KEY_CONTEXT: &str = "MailApp && !TextInput && !Textarea && !Searchbox && !TokenInput \
+     && !SpinButton && !Combobox && !Dropdown && !DateTimePicker && !ColorPicker \
+     && !AccountSetupModal && !SettingsModal && !AdvancedSearchModal";
+
+/// Whether the first stroke of `keystroke` is one that would type a character.
+pub(crate) fn types_a_character(keystroke: &str) -> bool {
+    let first = keystroke.split_whitespace().next().unwrap_or_default();
+    let key = first.strip_prefix("shift-").unwrap_or(first);
+    key.chars().count() == 1 || key == "space"
+}
+
+pub(crate) fn key_binding_context(keystroke: &str) -> &'static str {
+    if types_a_character(keystroke) {
+        PLAIN_KEY_CONTEXT
+    } else {
+        MAIL_APP_CONTEXT
+    }
+}
+
 pub(crate) fn native_key_bindings_with(overrides: &BTreeMap<String, String>) -> Vec<KeyBinding> {
     // gpui wants `'static` keystrokes; these are built once at startup, so leak them.
     native_key_binding_specs_with(overrides)
         .into_iter()
         .map(|(keystroke, action)| (&*Box::leak(keystroke.into_boxed_str()), action))
-        .map(|(keystroke, action)| match action {
-            NativeKeyAction::TogglePalette => KeyBinding::new(keystroke, TogglePalette, None),
-            NativeKeyAction::ApplyLightTheme => KeyBinding::new(keystroke, ApplyLightTheme, None),
-            NativeKeyAction::ApplyDarkTheme => KeyBinding::new(keystroke, ApplyDarkTheme, None),
-            NativeKeyAction::IncreaseDensity => KeyBinding::new(keystroke, IncreaseDensity, None),
-            NativeKeyAction::DecreaseDensity => KeyBinding::new(keystroke, DecreaseDensity, None),
-            NativeKeyAction::Reply => KeyBinding::new(keystroke, StartReplyCompose, None),
-            NativeKeyAction::Archive => KeyBinding::new(keystroke, ArchiveSelected, None),
-            NativeKeyAction::Forward => KeyBinding::new(keystroke, StartForwardCompose, None),
-            NativeKeyAction::Compose => KeyBinding::new(keystroke, StartCompose, None),
-            NativeKeyAction::Search => KeyBinding::new(keystroke, OpenAdvancedSearch, None),
-            NativeKeyAction::Star => KeyBinding::new(keystroke, ToggleSelectedStar, None),
-            NativeKeyAction::MarkRead => KeyBinding::new(keystroke, ToggleSelectedRead, None),
-            NativeKeyAction::Help => KeyBinding::new(keystroke, ToggleShortcutHelp, None),
-            NativeKeyAction::CyclePane => KeyBinding::new(keystroke, CyclePaneFocus, None),
-            NativeKeyAction::GoInbox => KeyBinding::new(keystroke, GoToInbox, None),
-            NativeKeyAction::GoSent => KeyBinding::new(keystroke, GoToSent, None),
-            NativeKeyAction::GoDrafts => KeyBinding::new(keystroke, GoToDrafts, None),
-            NativeKeyAction::GoArchive => KeyBinding::new(keystroke, GoToArchive, None),
+        .map(|(keystroke, action)| {
+            let context = Some(key_binding_context(keystroke));
+            match action {
+                NativeKeyAction::TogglePalette => {
+                    KeyBinding::new(keystroke, TogglePalette, context)
+                }
+                NativeKeyAction::ApplyLightTheme => {
+                    KeyBinding::new(keystroke, ApplyLightTheme, context)
+                }
+                NativeKeyAction::ApplyDarkTheme => {
+                    KeyBinding::new(keystroke, ApplyDarkTheme, context)
+                }
+                NativeKeyAction::IncreaseDensity => {
+                    KeyBinding::new(keystroke, IncreaseDensity, context)
+                }
+                NativeKeyAction::DecreaseDensity => {
+                    KeyBinding::new(keystroke, DecreaseDensity, context)
+                }
+                NativeKeyAction::Reply => KeyBinding::new(keystroke, StartReplyCompose, context),
+                NativeKeyAction::Archive => KeyBinding::new(keystroke, ArchiveSelected, context),
+                NativeKeyAction::Forward => {
+                    KeyBinding::new(keystroke, StartForwardCompose, context)
+                }
+                NativeKeyAction::Compose => KeyBinding::new(keystroke, StartCompose, context),
+                NativeKeyAction::Search => KeyBinding::new(keystroke, OpenAdvancedSearch, context),
+                NativeKeyAction::Star => KeyBinding::new(keystroke, ToggleSelectedStar, context),
+                NativeKeyAction::MarkRead => {
+                    KeyBinding::new(keystroke, ToggleSelectedRead, context)
+                }
+                NativeKeyAction::Help => KeyBinding::new(keystroke, ToggleShortcutHelp, context),
+                NativeKeyAction::CyclePane => KeyBinding::new(keystroke, CyclePaneFocus, context),
+                NativeKeyAction::GoInbox => KeyBinding::new(keystroke, GoToInbox, context),
+                NativeKeyAction::GoSent => KeyBinding::new(keystroke, GoToSent, context),
+                NativeKeyAction::GoDrafts => KeyBinding::new(keystroke, GoToDrafts, context),
+                NativeKeyAction::GoArchive => KeyBinding::new(keystroke, GoToArchive, context),
+            }
         })
         .collect()
 }

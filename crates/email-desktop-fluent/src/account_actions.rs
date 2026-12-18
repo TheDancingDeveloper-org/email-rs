@@ -117,12 +117,21 @@ pub(crate) fn start_account_setup_oauth(
             let mut async_cx = async_cx.clone();
             async move {
                 let result = task.await;
+                if let Err(err) = &result {
+                    tracing::warn!("{} sign-in did not start: {err:#}", provider.label());
+                    if api_error_status(err) == Some(501) {
+                        modal_entity.update(&mut async_cx, |modal, cx| {
+                            show_oauth_unavailable(modal, provider, cx);
+                        });
+                        return;
+                    }
+                }
                 let status = match &result {
                     Ok(_) => (
                         format!("Browser opened for {} authorization.", provider.label()),
                         true,
                     ),
-                    Err(err) => (err.to_string(), false),
+                    Err(err) => (format!("{err:#}"), false),
                 };
 
                 modal_entity.update(&mut async_cx, |modal, cx| {
@@ -138,6 +147,45 @@ pub(crate) fn start_account_setup_oauth(
             }
         })
         .detach();
+}
+
+/// This build has no OAuth client for `provider` (the server answers 501).
+/// Offer what does work instead of an error about environment variables.
+pub(crate) fn show_oauth_unavailable(
+    modal: &mut AccountSetupModal,
+    provider: AccountSetupProvider,
+    cx: &mut Context<AccountSetupModal>,
+) {
+    let message = match provider {
+        AccountSetupProvider::Gmail => {
+            let email = modal.email_input.read(cx).text().to_string();
+            modal.show_mode(AccountSetupMode::ManualImap, cx);
+            modal.imap_use_ssl = Some(true);
+            modal.smtp_security = Some("starttls");
+            for (input, value) in [
+                (&modal.email_input, email.as_str()),
+                (&modal.imap_host_input, "imap.gmail.com"),
+                (&modal.smtp_host_input, "smtp.gmail.com"),
+            ] {
+                input.update(cx, |input, cx| input.set_value(value.to_string(), cx));
+            }
+            "Gmail browser sign-in isn't set up in this build. Use a Google app password \
+             instead: create one at myaccount.google.com/apppasswords and enter it here."
+        }
+        AccountSetupProvider::Microsoft => {
+            "Microsoft 365 browser sign-in isn't set up in this build, so Microsoft accounts \
+             can't be connected yet."
+        }
+    };
+    modal.set_status(Some((message.to_string(), false)), cx);
+}
+
+/// The HTTP status of the API error inside `error`, if it is one.
+pub(crate) fn api_error_status(error: &anyhow::Error) -> Option<u16> {
+    match error.downcast_ref::<email_client::EmailClientError>() {
+        Some(email_client::EmailClientError::Api { status, .. }) => Some(status.as_u16()),
+        _ => None,
+    }
 }
 
 pub(crate) fn start_account_setup_create(
@@ -209,7 +257,7 @@ pub(crate) fn start_account_setup_create(
             let mut async_cx = async_cx.clone();
             async move {
                 let result = task.await;
-                let error_message = result.as_ref().err().map(|err| err.to_string());
+                let error_message = result.as_ref().err().map(|err| format!("{err:#}"));
 
                 state_entity.update(&mut async_cx, |state, cx| {
                     match result {
@@ -217,7 +265,7 @@ pub(crate) fn start_account_setup_create(
                             apply_account_create_reload(state, loaded);
                         }
                         Err(err) => {
-                            state.last_error = Some(err.to_string());
+                            state.last_error = Some(format!("{err:#}"));
                         }
                     }
                     sync_window_title(state, cx);
@@ -337,7 +385,7 @@ pub(crate) fn start_account_setup_refresh(
             let mut async_cx = async_cx.clone();
             async move {
                 let result = task.await;
-                let error_message = result.as_ref().err().map(|err| err.to_string());
+                let error_message = result.as_ref().err().map(|err| format!("{err:#}"));
                 let loaded_has_accounts = result
                     .as_ref()
                     .map(|loaded| !loaded.accounts.is_empty())
@@ -396,27 +444,78 @@ pub(crate) fn authorize_account_setup(
     })
 }
 
+/// How long adding an account waits for the mail server to accept the login.
+/// Longer than the server's own 30-second IMAP connect timeout.
+const FIRST_SYNC_WAIT: Duration = Duration::from_secs(35);
+
+/// Save the account and start its first sync. If the mail server can't be
+/// reached or refuses the login, the account is removed again so the user can
+/// correct the form, instead of keeping one that never receives mail.
 pub(crate) fn create_account_and_reload(
     base_url: String,
     request: CreateAccount,
 ) -> Result<NativeAppState> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    rt.block_on(async move {
+    block_on_tokio(async move {
         let client = EmailClient::new(&base_url)?;
-        client.create_account(&request).await.with_context(|| {
+        let account = client.create_account(&request).await.with_context(|| {
             format!(
                 "create {} account for {}",
                 request.provider_type, request.email
             )
         })?;
+        // Spawned, so the sync continues once this function stops waiting.
+        let mut first_sync = tokio::spawn({
+            let client = client.clone();
+            let account_id = account.id.clone();
+            async move { client.trigger_sync(&account_id).await }
+        });
+        let deadline = tokio::time::Instant::now() + FIRST_SYNC_WAIT;
+        let failure = loop {
+            match tokio::time::timeout(Duration::from_millis(500), &mut first_sync).await {
+                Ok(Ok(result)) => break result.err(),
+                Ok(Err(err)) => return Err(err).context("first sync"),
+                Err(_) if tokio::time::Instant::now() >= deadline => break None,
+                // Folders mean the login worked; messages arrive as they sync.
+                Err(_) => {
+                    if !client.list_folders(&account.id).await?.is_empty() {
+                        break None;
+                    }
+                }
+            }
+        };
+        if let Some(err) = failure {
+            tracing::warn!("first sync of the new account failed: {err}");
+            client
+                .delete_account(&account.id)
+                .await
+                .context("remove the account that could not connect")?;
+            return Err(anyhow!(first_sync_error(&err)));
+        }
         let mut loaded = load_accounts(&client)
             .await
             .context("reload accounts after creating account")?;
         loaded.api_base_url = base_url;
         Ok(loaded)
-    })
+    })?
+}
+
+/// Explain a failed first sync in terms of the form the user just filled in.
+pub(crate) fn first_sync_error(error: &email_client::EmailClientError) -> String {
+    let detail = match error {
+        email_client::EmailClientError::Api { message, .. } => message.clone(),
+        other => other.to_string(),
+    };
+    let lower = detail.to_ascii_lowercase();
+    if lower.contains("login failed") {
+        format!(
+            "The mail server refused the sign-in. Check the email address and password; \
+             many providers need an app password. ({detail})"
+        )
+    } else if lower.contains("connect failed") || lower.contains("timed out") {
+        format!("Couldn't reach the mail server. Check the IMAP host and port. ({detail})")
+    } else {
+        format!("The mail server connection failed: {detail}")
+    }
 }
 
 pub(crate) fn reload_accounts(base_url: String) -> Result<NativeAppState> {
@@ -453,7 +552,9 @@ pub(crate) fn delete_account_and_reload(
 }
 
 pub(crate) fn apply_account_create_reload(state: &mut NativeAppState, mut loaded: NativeAppState) {
-    let had_accounts = !state.accounts.is_empty();
+    // A background refresh can list the new account before this runs. With no
+    // folder open there is no place to keep, so show the loaded inbox.
+    let keep_place = !state.accounts.is_empty() && NativeMessageSource::from_state(state).is_some();
     let theme = state.theme.clone();
     let density = state.density.clone();
     let layout = state.layout;
@@ -485,7 +586,7 @@ pub(crate) fn apply_account_create_reload(state: &mut NativeAppState, mut loaded
     loaded.theme = theme;
     loaded.density = density;
     loaded.layout = layout;
-    if had_accounts {
+    if keep_place {
         loaded.selected_view = selected_view;
         loaded.selected_folder = selected_folder;
         loaded.selected_label = selected_label;
@@ -519,7 +620,17 @@ pub(crate) fn apply_account_create_reload(state: &mut NativeAppState, mut loaded
         advanced_search_open: false,
     };
     loaded.last_error = None;
+    carry_session_state(state, &mut loaded);
     *state = loaded;
+}
+
+/// Every account reload builds a fresh `NativeAppState` and swaps it in. Its
+/// defaults are "signed out, default preferences", so carry over what a reload
+/// must not reset.
+pub(crate) fn carry_session_state(current: &NativeAppState, loaded: &mut NativeAppState) {
+    NativePreferences::from_state(current).apply_to_state(loaded);
+    loaded.auth_required = current.auth_required;
+    loaded.first_run_setup = current.first_run_setup;
 }
 
 pub(crate) fn apply_initial_account_load(
@@ -553,6 +664,7 @@ pub(crate) fn apply_initial_account_load(
     loaded.palette = palette;
     loaded.sync = sync;
     loaded.last_error = None;
+    carry_session_state(state, &mut loaded);
     *state = loaded;
     true
 }
@@ -563,7 +675,9 @@ pub(crate) fn reject_initial_account_load(
     messages_request: ResourceRequest,
     err: anyhow::Error,
 ) -> bool {
-    let message = err.to_string();
+    // `{:#}` keeps the whole context chain; `to_string()` is only the outermost
+    // "reload accounts" and hid the 401 this function looks for.
+    let message = format!("{err:#}");
     let accounts_rejected = state
         .accounts_resource
         .reject(accounts_request, message.clone());
@@ -580,7 +694,9 @@ pub(crate) fn reject_initial_account_load(
         .as_deref()
         .is_some_and(|message| message.contains("API error 401"))
     {
+        tracing::info!("stored session was rejected; asking the user to sign in");
         state.auth_required = true;
+        state.last_error = None;
         clear_native_auth_token();
     }
     true
@@ -635,6 +751,7 @@ pub(crate) fn apply_account_delete_reload(
         advanced_search_open: false,
     };
     loaded.last_error = None;
+    carry_session_state(state, &mut loaded);
     *state = loaded;
 }
 
@@ -647,7 +764,12 @@ pub(crate) fn build_manual_account_request(
     let imap_port = parse_account_setup_port(&draft.imap_port, "IMAP")?;
     let smtp_host = validate_account_setup_host(&draft.smtp_host, "SMTP host")?;
     let smtp_port = parse_account_setup_port(&draft.smtp_port, "SMTP")?;
-    let imap_password = validate_account_setup_password(&draft.imap_password, "IMAP password")?;
+    let mut imap_password = validate_account_setup_password(&draft.imap_password, "IMAP password")?;
+    if imap_host.eq_ignore_ascii_case("imap.gmail.com") {
+        // Google shows app passwords in groups of four; the spaces (often
+        // non-breaking when pasted) are not part of the password.
+        imap_password.retain(|c| !c.is_whitespace());
+    }
     let smtp_password = if draft.same_password {
         imap_password.clone()
     } else {

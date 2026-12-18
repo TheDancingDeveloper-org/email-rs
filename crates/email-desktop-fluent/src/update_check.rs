@@ -22,7 +22,6 @@
 
 use std::cmp::Ordering;
 use std::fmt;
-use std::process::Command;
 
 pub(crate) const DEFAULT_MANIFEST_URL: &str =
     "https://github.com/TheDancingDeveloper-org/email-rs/releases/latest/download/update-manifest.json";
@@ -421,7 +420,7 @@ fn fetch(url: &str) -> Result<Vec<u8>, UpdateError> {
     } else {
         "=http,https"
     };
-    let output = Command::new("curl")
+    let output = crate::background_command("curl")
         .args([
             "-fsSL",
             "--max-time",
@@ -447,7 +446,7 @@ fn verify_signature(manifest: &[u8], bundle: &[u8]) -> Result<Verification, Upda
     std::fs::write(&blob, manifest).map_err(|e| UpdateError::SignatureInvalid(e.to_string()))?;
     std::fs::write(&bundle_path, bundle)
         .map_err(|e| UpdateError::SignatureInvalid(e.to_string()))?;
-    let status = Command::new("cosign")
+    let status = crate::background_command("cosign")
         .arg("verify-blob")
         .arg("--bundle")
         .arg(&bundle_path)
