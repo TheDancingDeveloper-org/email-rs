@@ -119,6 +119,7 @@ fn main() -> Result<()> {
     restrict_process_umask();
     let _ = dotenvy::dotenv();
     init_tracing();
+    install_panic_hook();
     tracing::info!("email-desktop-fluent {}", build_info::summary());
 
     let cfg = Config::from_env();
@@ -143,7 +144,6 @@ fn main() -> Result<()> {
     };
     let preferences = load_native_preferences();
     preferences.apply_to_state(&mut initial_state);
-    install_panic_hook();
     let initial_layout = initial_state.layout;
     let key_overrides = valid_key_overrides(&initial_state.key_overrides);
 
