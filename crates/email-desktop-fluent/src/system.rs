@@ -67,16 +67,28 @@ pub(crate) fn open_path_with_system(path: &Path) -> Result<()> {
     Err(anyhow!("opening files is not supported on this platform"))
 }
 
+/// Process-wide multi-thread tokio runtime for every HTTP call the desktop
+/// makes. gpui's executor threads (and plain `std::thread`s) carry no tokio
+/// context, so reqwest/hyper panic there with "there is no reactor running"
+/// unless the future is driven through this runtime.
+pub(crate) fn shared_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("email-desktop-tokio")
+            .enable_all()
+            .build()
+            .expect("create shared tokio runtime")
+    })
+}
+
 /// Drives a future that needs a tokio reactor (reqwest/hyper) to completion
-/// on the calling thread. gpui's background executor threads have no tokio
-/// context, so awaiting an `EmailClient` call there panics with "there is no
-/// reactor running". Must not be called from inside another runtime.
+/// on the calling thread, using the shared runtime. Safe from gpui background
+/// executor threads and plain threads. Must not be called from inside another
+/// runtime's async context.
 pub(crate) fn block_on_tokio<T>(future: impl std::future::Future<Output = T>) -> Result<T> {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .context("create tokio runtime")?;
-    Ok(rt.block_on(future))
+    Ok(shared_runtime().handle().block_on(future))
 }
 
 /// Directory for the desktop log file.
@@ -126,5 +138,41 @@ mod block_on_tests {
             })
         });
         assert!(handle.join().expect("no panic").expect("runtime"));
+    }
+
+    /// Every `EmailClient::new` call site must be driven by a runtime
+    /// (`block_on_tokio` or `rt.block_on`) a few lines above it. A bare
+    /// `background_executor().spawn(async { client.x().await })` panics on a
+    /// gpui thread (WI-5763: account discovery did).
+    #[test]
+    fn every_email_client_use_is_driven_by_a_runtime() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".rs")
+                || matches!(
+                    name.as_str(),
+                    "tests.rs" | "gui_tests.rs" | "sync_events.rs" | "system.rs"
+                )
+            {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if line.contains("EmailClient::new") || line.contains("EmailClient::with_http") {
+                    let from = i.saturating_sub(6);
+                    if !lines[from..=i].iter().any(|l| l.contains("block_on")) {
+                        offenders.push(format!("{name}:{}", i + 1));
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "EmailClient used without a runtime: {offenders:?}"
+        );
     }
 }

@@ -263,11 +263,14 @@ pub(crate) fn start_account_discovery(
     let base_url = state_entity.read(app_cx).api_base_url.clone();
     let wizard_email = email.clone();
     let task = app_cx.background_executor().spawn(async move {
-        let client = EmailClient::new(&base_url)?;
-        client
-            .discover_account(&email)
-            .await
-            .map_err(anyhow::Error::from)
+        // gpui executor threads have no tokio reactor (WI-5763).
+        block_on_tokio(async {
+            let client = EmailClient::new(&base_url)?;
+            client
+                .discover_account(&email)
+                .await
+                .map_err(anyhow::Error::from)
+        })?
     });
     let modal_entity = modal_entity.clone();
     let state_entity = state_entity.clone();

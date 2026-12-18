@@ -227,6 +227,21 @@ pub(crate) fn latest_report(dir: &Path) -> Option<String> {
 pub(crate) fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // Always log the panic with a backtrace: the Windows build has no
+        // console, so the log file is the only place it can be read.
+        tracing::error!(
+            "panic on thread {:?} at {}: {}\n{}",
+            std::thread::current().name().unwrap_or("unnamed"),
+            info.location()
+                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+                .unwrap_or_default(),
+            info.payload()
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_default(),
+            std::backtrace::Backtrace::force_capture()
+        );
         if crash_reporting_enabled() {
             let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
                 (*s).to_string()
