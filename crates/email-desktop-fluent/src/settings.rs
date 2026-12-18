@@ -1330,7 +1330,7 @@ fn settings_preference_checkbox(
 pub(crate) fn start_native_logout(state_entity: &Entity<NativeAppState>, app_cx: &mut App) {
     let base_url = state_entity.read(app_cx).api_base_url.clone();
     let task = app_cx.background_executor().spawn(async move {
-        let _ = EmailClient::new(base_url)?.logout().await;
+        let _ = block_on_tokio(async { EmailClient::new(base_url)?.logout().await })?;
         Ok::<_, anyhow::Error>(())
     });
     let state_entity = state_entity.clone();

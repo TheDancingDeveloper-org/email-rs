@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 mod account_actions;
 mod account_setup;
 mod advanced_search;
@@ -274,8 +276,32 @@ fn main() -> Result<()> {
 }
 
 fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    // The Windows build has no console (windows_subsystem = "windows"), so
+    // log to a file under %LOCALAPPDATA%; elsewhere keep logging to stderr.
+    if cfg!(target_os = "windows") {
+        let dir = log_dir();
+        let file = std::fs::create_dir_all(&dir).ok().and_then(|_| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("email-desktop.log"))
+                .ok()
+        });
+        if let Some(file) = file {
+            let _ = tracing_subscriber::registry()
+                .with(filter)
+                .with(
+                    tracing_subscriber::fmt::layer()
+                        .with_ansi(false)
+                        .with_writer(std::sync::Mutex::new(file)),
+                )
+                .try_init();
+            return;
+        }
+    }
     let _ = tracing_subscriber::registry()
-        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(filter)
         .with(tracing_subscriber::fmt::layer())
         .try_init();
 }
