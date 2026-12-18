@@ -7,6 +7,7 @@ pub(crate) enum SettingsTab {
     Account(String),
     Rules(String),
     Webhooks,
+    CryptoKeys,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +59,12 @@ pub(crate) struct SettingsRuleActionRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsCryptoKeyMutation {
+    Import(ImportCryptoKey),
+    Delete { key_id: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SettingsWebhookMutation {
     Create(CreateWebhook),
     Toggle { webhook_id: String, enabled: bool },
@@ -80,6 +87,13 @@ pub(crate) struct SettingsModal {
     pub(crate) webhooks_loading: bool,
     pub(crate) webhook_busy_ids: BTreeSet<String>,
     pub(crate) adding_webhook: bool,
+    pub(crate) crypto_keys: Vec<CryptoKey>,
+    pub(crate) crypto_keys_loading: bool,
+    pub(crate) crypto_key_busy_ids: BTreeSet<String>,
+    pub(crate) importing_crypto_key: bool,
+    pub(crate) crypto_key_protocol: SignatureProtocol,
+    pub(crate) crypto_key_data_input: Entity<Textarea>,
+    pub(crate) crypto_private_key_input: Entity<Textarea>,
     pub(crate) rules_account_id: Option<String>,
     pub(crate) rules: Vec<RuleDto>,
     pub(crate) rules_loading: bool,
@@ -123,6 +137,23 @@ impl SettingsModal {
             webhooks_loading: false,
             webhook_busy_ids: BTreeSet::new(),
             adding_webhook: false,
+            crypto_keys: Vec::new(),
+            crypto_keys_loading: false,
+            crypto_key_busy_ids: BTreeSet::new(),
+            importing_crypto_key: false,
+            crypto_key_protocol: SignatureProtocol::Openpgp,
+            crypto_key_data_input: cx.new(|_| {
+                Textarea::new()
+                    .placeholder(
+                        "Paste an armored OpenPGP key or PEM certificate, or a path to the file",
+                    )
+                    .rows(5)
+            }),
+            crypto_private_key_input: cx.new(|_| {
+                Textarea::new()
+                    .placeholder("S/MIME only: PEM private key (optional, or a path to the file)")
+                    .rows(3)
+            }),
             rules_account_id: None,
             rules: Vec::new(),
             rules_loading: false,
@@ -581,6 +612,51 @@ impl SettingsModal {
         self.rule_match_mode = match_mode;
     }
 
+    pub(crate) fn select_crypto_keys(&mut self, cx: &mut Context<Self>) {
+        self.active_tab = SettingsTab::CryptoKeys;
+        self.crypto_keys_loading = true;
+        self.crypto_key_busy_ids.clear();
+        self.importing_crypto_key = false;
+        self.status = None;
+        cx.notify();
+    }
+
+    pub(crate) fn apply_crypto_keys(
+        &mut self,
+        keys: Vec<CryptoKey>,
+        status: Option<(String, bool)>,
+        clear_new: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active_tab != SettingsTab::CryptoKeys {
+            return;
+        }
+        self.crypto_keys = keys;
+        self.crypto_keys_loading = false;
+        self.crypto_key_busy_ids.clear();
+        self.importing_crypto_key = false;
+        self.status = status;
+        if clear_new {
+            // Never keep pasted private key text around after import.
+            self.crypto_key_data_input
+                .update(cx, |input, cx| input.set_value("", cx));
+            self.crypto_private_key_input
+                .update(cx, |input, cx| input.set_value("", cx));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn fail_crypto_keys(&mut self, message: String, cx: &mut Context<Self>) {
+        if self.active_tab != SettingsTab::CryptoKeys {
+            return;
+        }
+        self.crypto_keys_loading = false;
+        self.crypto_key_busy_ids.clear();
+        self.importing_crypto_key = false;
+        self.status = Some((message, false));
+        cx.notify();
+    }
+
     pub(crate) fn apply_webhooks(
         &mut self,
         webhooks: Vec<Webhook>,
@@ -815,6 +891,19 @@ pub(crate) fn settings_tabs(
         },
         cx,
     ))
+    .child(settings_tab_button(
+        "settings-tab-crypto-keys",
+        "Signing & Encryption Keys",
+        modal.active_tab == SettingsTab::CryptoKeys,
+        {
+            let state_entity = state_entity.clone();
+            let modal_entity = modal_entity.clone();
+            move |_, _, app_cx| {
+                select_settings_crypto_keys(&state_entity, &modal_entity, app_cx);
+            }
+        },
+        cx,
+    ))
 }
 
 pub(crate) fn settings_tab_button(
@@ -903,6 +992,14 @@ pub(crate) fn settings_body(
             .overflow_y_scroll()
             .p(px(18.0))
             .child(settings_webhooks_body(modal_entity, modal, cx))
+            .into_any_element(),
+        SettingsTab::CryptoKeys => div()
+            .id("settings-body-crypto-keys")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(18.0))
+            .child(settings_crypto_keys_body(modal_entity, modal, cx))
             .into_any_element(),
     }
 }
@@ -2248,6 +2345,256 @@ pub(crate) fn settings_webhooks_body(
                     }
                 }),
         )
+}
+
+/// Label and detail line for a stored key in the key list.
+pub(crate) fn crypto_key_summary(key: &CryptoKey) -> (String, String) {
+    let protocol = match key.protocol {
+        SignatureProtocol::Openpgp => "OpenPGP",
+        SignatureProtocol::Smime => "S/MIME",
+    };
+    let kind = match key.kind {
+        CryptoKeyKind::OpenpgpPublic => "public key",
+        CryptoKeyKind::OpenpgpSecret => "secret key",
+        CryptoKeyKind::SmimeCertificate => "certificate",
+        CryptoKeyKind::SmimeCertificateWithKey => "certificate + private key",
+    };
+    let title = match key.name.as_deref() {
+        Some(name) if !name.is_empty() => format!("{name} <{}>", key.email),
+        _ => key.email.clone(),
+    };
+    let id_label = match key.protocol {
+        SignatureProtocol::Openpgp => "fingerprint",
+        SignatureProtocol::Smime => "serial",
+    };
+    (
+        title,
+        format!("{protocol} {kind} · {id_label} {}", key.fingerprint),
+    )
+}
+
+pub(crate) fn settings_crypto_keys_body(
+    modal_entity: &Entity<SettingsModal>,
+    modal: &SettingsModal,
+    cx: &mut Context<SettingsModal>,
+) -> gpui::Div {
+    let theme = cx.theme();
+    let colors = theme.colors.clone();
+    let typography = theme.typography;
+    let state_entity = modal.state.clone();
+    let status = modal.status.clone();
+
+    let mut key_list = div().flex().flex_col().gap(px(6.0));
+    if modal.crypto_keys_loading {
+        key_list = key_list.child(
+            div()
+                .text_size(px(typography.body.size))
+                .text_color(colors.on_subtle)
+                .child("Loading keys..."),
+        );
+    } else if modal.crypto_keys.is_empty() {
+        key_list = key_list.child(
+            div()
+                .text_size(px(typography.body.size))
+                .text_color(colors.on_subtle)
+                .child("No keys or certificates imported."),
+        );
+    } else {
+        for key in &modal.crypto_keys {
+            let key_id = key.id.clone();
+            let busy = modal.crypto_key_busy_ids.contains(&key.id);
+            let (title, detail) = crypto_key_summary(key);
+            let (badge, badge_color) = if key.has_private_key {
+                ("Private", colors.status_success)
+            } else {
+                ("Public", colors.on_subtle)
+            };
+            key_list = key_list.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-crypto-key-{}",
+                        key.id
+                    )))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .py(px(6.0))
+                    .border_b_1()
+                    .border_color(colors.stroke_neutral_subtle)
+                    .child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(2.0))
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(badge_color)
+                            .text_size(px(typography.caption.size))
+                            .text_color(badge_color)
+                            .child(badge),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(px(typography.body.size))
+                                    .text_color(colors.on_neutral)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(px(typography.caption.size))
+                                    .text_color(colors.on_subtle)
+                                    .child(detail),
+                            ),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!(
+                            "settings-crypto-key-delete-{}",
+                            key.id
+                        )))
+                        .label("Delete")
+                        .appearance(ButtonAppearance::Subtle)
+                        .size(ButtonSize::Compact)
+                        .disabled(busy || modal.crypto_keys_loading)
+                        .on_click({
+                            let state_entity = state_entity.clone();
+                            let modal_entity = modal_entity.clone();
+                            let key_id = key_id.clone();
+                            move |_, _, app_cx| {
+                                start_settings_crypto_key_delete(
+                                    &state_entity,
+                                    &modal_entity,
+                                    key_id.clone(),
+                                    app_cx,
+                                );
+                            }
+                        }),
+                    ),
+            );
+        }
+    }
+
+    let protocol_button = |id: &'static str, label: &'static str, protocol: SignatureProtocol| {
+        Button::new(id)
+            .label(label)
+            .appearance(if modal.crypto_key_protocol == protocol {
+                ButtonAppearance::Neutral
+            } else {
+                ButtonAppearance::Subtle
+            })
+            .size(ButtonSize::Compact)
+            .on_click({
+                let modal_entity = modal_entity.clone();
+                move |_, _, app_cx| {
+                    modal_entity.update(app_cx, |modal, cx| {
+                        modal.crypto_key_protocol = protocol;
+                        cx.notify();
+                    });
+                }
+            })
+    };
+
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(px(16.0))
+        .child(settings_section_title("Signing & encryption keys", cx))
+        .child(
+            div()
+                .text_size(px(typography.caption.size))
+                .text_color(colors.on_subtle)
+                .child(
+                    "Imported public keys and certificates verify signatures and let you encrypt to their owners. Private keys sign and decrypt your mail; they are encrypted at rest and never shown again.",
+                ),
+        )
+        .child(key_list)
+        .child(settings_section_title("Import key or certificate", cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(settings_label("Type", cx))
+                .child(protocol_button(
+                    "settings-crypto-protocol-openpgp",
+                    "OpenPGP",
+                    SignatureProtocol::Openpgp,
+                ))
+                .child(protocol_button(
+                    "settings-crypto-protocol-smime",
+                    "S/MIME",
+                    SignatureProtocol::Smime,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(8.0))
+                .child(settings_label("Key / certificate", cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(220.0))
+                        .child(modal.crypto_key_data_input.clone()),
+                ),
+        );
+    if modal.crypto_key_protocol == SignatureProtocol::Smime {
+        body = body.child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(8.0))
+                .child(settings_label("Private key", cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(220.0))
+                        .child(modal.crypto_private_key_input.clone()),
+                ),
+        );
+    }
+    body.when_some(status, |body, (message, ok)| {
+        body.child(
+            div()
+                .text_size(px(typography.caption.size))
+                .text_color(if ok {
+                    colors.status_success
+                } else {
+                    colors.status_error
+                })
+                .child(message),
+        )
+    })
+    .child(
+        Button::new("settings-import-crypto-key")
+            .label(if modal.importing_crypto_key {
+                "Importing..."
+            } else {
+                "Import"
+            })
+            .appearance(ButtonAppearance::Accent)
+            .size(ButtonSize::Compact)
+            .disabled(modal.importing_crypto_key || modal.crypto_keys_loading)
+            .on_click({
+                let state_entity = state_entity.clone();
+                let modal_entity = modal_entity.clone();
+                move |_, _, app_cx| {
+                    start_settings_crypto_key_import(&state_entity, &modal_entity, app_cx);
+                }
+            }),
+    )
 }
 
 pub(crate) fn settings_section_title(

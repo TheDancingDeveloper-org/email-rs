@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ..models.message_attachment import MessageAttachment
     from ..models.message_authentication_results import MessageAuthenticationResults
     from ..models.message_body import MessageBody
+    from ..models.message_encryption import MessageEncryption
     from ..models.message_signature import MessageSignature
 
 
@@ -38,6 +39,7 @@ class FullMessage:
         body (MessageBody | None | Unset):
         date (None | str | Unset):
         display_name_spoofing (bool | Unset):
+        encryption (MessageEncryption | Unset): Decryption result for a message.
         from_email (None | str | Unset):
         from_name (None | str | Unset):
         from_reply_to_domain_mismatch (bool | Unset):
@@ -65,6 +67,7 @@ class FullMessage:
     body: MessageBody | None | Unset = UNSET
     date: None | str | Unset = UNSET
     display_name_spoofing: bool | Unset = UNSET
+    encryption: MessageEncryption | Unset = UNSET
     from_email: None | str | Unset = UNSET
     from_name: None | str | Unset = UNSET
     from_reply_to_domain_mismatch: bool | Unset = UNSET
@@ -127,6 +130,10 @@ class FullMessage:
             date = self.date
 
         display_name_spoofing = self.display_name_spoofing
+
+        encryption: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.encryption, Unset):
+            encryption = self.encryption.to_dict()
 
         from_email: None | str | Unset
         if isinstance(self.from_email, Unset):
@@ -210,6 +217,8 @@ class FullMessage:
             field_dict["date"] = date
         if display_name_spoofing is not UNSET:
             field_dict["displayNameSpoofing"] = display_name_spoofing
+        if encryption is not UNSET:
+            field_dict["encryption"] = encryption
         if from_email is not UNSET:
             field_dict["fromEmail"] = from_email
         if from_name is not UNSET:
@@ -239,6 +248,7 @@ class FullMessage:
         from ..models.message_attachment import MessageAttachment  # noqa: PLC0415
         from ..models.message_authentication_results import MessageAuthenticationResults  # noqa: PLC0415
         from ..models.message_body import MessageBody  # noqa: PLC0415
+        from ..models.message_encryption import MessageEncryption  # noqa: PLC0415
         from ..models.message_signature import MessageSignature  # noqa: PLC0415
 
         d = dict(src_dict)
@@ -305,6 +315,13 @@ class FullMessage:
         date = _parse_date(d.pop("date", UNSET))
 
         display_name_spoofing = d.pop("displayNameSpoofing", UNSET)
+
+        _encryption = d.pop("encryption", UNSET)
+        encryption: MessageEncryption | Unset
+        if isinstance(_encryption, Unset):
+            encryption = UNSET
+        else:
+            encryption = MessageEncryption.from_dict(_encryption)
 
         def _parse_from_email(data: object) -> None | str | Unset:
             if data is None:
@@ -411,6 +428,7 @@ class FullMessage:
             body=body,
             date=date,
             display_name_spoofing=display_name_spoofing,
+            encryption=encryption,
             from_email=from_email,
             from_name=from_name,
             from_reply_to_domain_mismatch=from_reply_to_domain_mismatch,

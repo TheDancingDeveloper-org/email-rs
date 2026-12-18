@@ -1137,6 +1137,7 @@ pub(crate) fn reading_placeholder(
     let trust_status = selected_trust_status(state);
     let sender_warnings = selected_sender_warnings(state);
     let signature_badge = selected_signature_badge(state);
+    let encryption_badge = selected_encryption_badge(state);
     let external_links = selected_external_links(state);
     let link_warnings = selected_link_warnings(state);
     let date = header_date_label(selected_date(state).as_deref());
@@ -1307,6 +1308,54 @@ pub(crate) fn reading_placeholder(
                                 colors.on_subtle
                             })
                             .child(status),
+                    )
+                })
+                .when_some(encryption_badge, |header, badge| {
+                    let (accent, background, border) = match badge.tone {
+                        SignatureBadgeTone::Trusted => (
+                            colors.status_success,
+                            colors.status_success_bg,
+                            colors.status_success_border,
+                        ),
+                        SignatureBadgeTone::Warning => (
+                            colors.status_warning,
+                            colors.status_warning_bg,
+                            colors.status_warning_border,
+                        ),
+                        SignatureBadgeTone::Danger => (
+                            colors.status_error,
+                            colors.status_error_bg,
+                            colors.status_error_border,
+                        ),
+                    };
+                    header.child(
+                        div()
+                            .id("reading-encryption-badge")
+                            .mt(px(8.0))
+                            .px(px(10.0))
+                            .py(px(6.0))
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(border)
+                            .bg(background)
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(typography.caption.size))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(accent)
+                                    .child(badge.title),
+                            )
+                            .when_some(badge.detail, |badge_box, detail| {
+                                badge_box.child(
+                                    div()
+                                        .text_size(px(typography.caption.size))
+                                        .text_color(colors.on_subtle)
+                                        .child(detail),
+                                )
+                            }),
                     )
                 })
                 .when_some(signature_badge, |header, badge| {
@@ -1989,6 +2038,49 @@ pub(crate) fn signature_badge(signature: &MessageSignature) -> Option<SignatureB
         title,
         detail: (!parts.is_empty()).then(|| parts.join(" · ")),
     })
+}
+
+/// The badge for an encrypted message; `None` for unencrypted messages.
+/// Reuses the signature badge's shape and tones.
+pub(crate) fn encryption_badge(encryption: &MessageEncryption) -> Option<SignatureBadge> {
+    let protocol = match encryption.protocol {
+        Some(SignatureProtocol::Smime) => "S/MIME",
+        Some(SignatureProtocol::Openpgp) => "OpenPGP",
+        None => "Encrypted",
+    };
+    let (tone, title) = match encryption.status {
+        EncryptionStatus::Unencrypted => return None,
+        EncryptionStatus::Decrypted => (
+            SignatureBadgeTone::Trusted,
+            format!("Decrypted {protocol} message"),
+        ),
+        EncryptionStatus::MissingKey => (
+            SignatureBadgeTone::Warning,
+            format!("{protocol} encrypted message: no private key to decrypt it"),
+        ),
+        EncryptionStatus::Error => (
+            SignatureBadgeTone::Danger,
+            format!("{protocol} encrypted message could not be decrypted"),
+        ),
+    };
+    let mut parts = Vec::new();
+    if let Some(key_id) = encryption.key_id.as_deref() {
+        parts.push(format!("key {key_id}"));
+    }
+    if tone != SignatureBadgeTone::Trusted {
+        if let Some(detail) = encryption.detail.as_deref() {
+            parts.push(detail.to_string());
+        }
+    }
+    Some(SignatureBadge {
+        tone,
+        title,
+        detail: (!parts.is_empty()).then(|| parts.join(" · ")),
+    })
+}
+
+pub(crate) fn selected_encryption_badge(state: &NativeAppState) -> Option<SignatureBadge> {
+    encryption_badge(&state.selected_full_message.as_ref()?.encryption)
 }
 
 pub(crate) fn selected_signature_badge(state: &NativeAppState) -> Option<SignatureBadge> {

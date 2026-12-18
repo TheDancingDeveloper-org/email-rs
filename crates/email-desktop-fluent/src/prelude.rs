@@ -23,11 +23,12 @@ pub(crate) use email_types::{
     Account, AccountSettings, ActionInput, AuthenticationResultStatus, BulkAction, BulkRequest,
     CalendarEvent, CalendarSearchResult, CalendarSuggestion, Condition, ConditionField,
     ConditionGroup, ConditionInput, ConditionOperator, Contact, CreateAccount, CreateWebhook,
-    DraftRequest, DraftResponse, EventLink, Folder, FullMessage, Identity, Label, MatchMode,
-    Message, MessageAttachment, MessageBody, MessageSignature, MessageSuggestion,
-    OutgoingAttachment, PatchFolder, PatchMessageRequest, RuleDto, SendRequest, SendResponse,
-    SignatureProtocol, SignatureVerificationStatus, SnoozeRequest, SyncEvent, UpdateAccount,
-    UpdateRuleBody, UpdateWebhook, Webhook,
+    CryptoKey, CryptoKeyKind, DraftRequest, DraftResponse, EncryptionStatus, EventLink, Folder,
+    FullMessage, Identity, ImportCryptoKey, Label, MatchMode, Message, MessageAttachment,
+    MessageBody, MessageEncryption, MessageSignature, MessageSuggestion, OutgoingAttachment,
+    PatchFolder, PatchMessageRequest, RuleDto, SendRequest, SendResponse, SignatureProtocol,
+    SignatureVerificationStatus, SnoozeRequest, SyncEvent, UpdateAccount, UpdateRuleBody,
+    UpdateWebhook, Webhook,
 };
 pub(crate) use fluent_app::{FluentApp, TitleBar, WindowTitle};
 pub(crate) use fluent_core::{AsyncResource, ResourceRequest, Theme, ThemeProvider as _};

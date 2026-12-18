@@ -45,7 +45,7 @@ const OID_ECDSA_SHA512: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840
 const OID_P256: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.3.1.7");
 
 /// Trusted OpenPGP keys and X.509 certificates.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct TrustStore {
     pub openpgp_keys: Vec<SignedPublicKey>,
     pub certificates: Vec<Certificate>,
@@ -265,7 +265,7 @@ fn verify_openpgp(content: &[u8], signature: &[u8], trust: &TrustStore) -> Messa
     }
 }
 
-fn openpgp_user(key: &SignedPublicKey) -> (Option<String>, Option<String>) {
+pub(crate) fn openpgp_user(key: &SignedPublicKey) -> (Option<String>, Option<String>) {
     let Some(user) = key.details.users.first() else {
         return (None, None);
     };
@@ -293,7 +293,7 @@ fn split_user_id(id: &str) -> (Option<String>, Option<String>) {
 // S/MIME
 
 #[derive(Clone, Copy)]
-enum HashAlg {
+pub(crate) enum HashAlg {
     Sha256,
     Sha384,
     Sha512,
@@ -318,7 +318,7 @@ impl HashAlg {
         }
     }
 
-    fn digest(self, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn digest(self, data: &[u8]) -> Vec<u8> {
         match self {
             Self::Sha256 => sha2_010::Sha256::digest(data).to_vec(),
             Self::Sha384 => sha2_010::Sha384::digest(data).to_vec(),
@@ -558,7 +558,7 @@ fn verify_with_spki(
     Err(SpkiError::Unsupported)
 }
 
-fn certificate_identity(cert: &Certificate) -> (Option<String>, Option<String>) {
+pub(crate) fn certificate_identity(cert: &Certificate) -> (Option<String>, Option<String>) {
     let mut name = None;
     let mut email = None;
     for rdn in cert.tbs_certificate.subject.0.iter() {
@@ -598,14 +598,14 @@ fn certificate_identity(cert: &Certificate) -> (Option<String>, Option<String>) 
     (name, email)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02X}")).collect()
 }
 
 // ---------------------------------------------------------------------------
 // MIME helpers
 
-fn split_header_body(raw: &[u8]) -> (&[u8], &[u8]) {
+pub(crate) fn split_header_body(raw: &[u8]) -> (&[u8], &[u8]) {
     let crlf = find(raw, b"\r\n\r\n").map(|i| (i, i + 4));
     let lf = find(raw, b"\n\n").map(|i| (i, i + 2));
     let split = match (crlf, lf) {
@@ -618,28 +618,28 @@ fn split_header_body(raw: &[u8]) -> (&[u8], &[u8]) {
     }
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+pub(crate) fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
 }
 
-fn header_value(headers: &str, name: &str) -> Option<String> {
+pub(crate) fn header_value(headers: &str, name: &str) -> Option<String> {
     crate::api::messages::unfolded_headers(headers)
         .into_iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(name))
         .map(|(_, value)| value)
 }
 
-fn content_type_from_headers(headers: &str) -> Option<String> {
+pub(crate) fn content_type_from_headers(headers: &str) -> Option<String> {
     header_value(headers, "Content-Type")
 }
 
-fn media_type(content_type: &str) -> &str {
+pub(crate) fn media_type(content_type: &str) -> &str {
     content_type.split(';').next().unwrap_or_default().trim()
 }
 
-fn content_type_param(content_type: &str, name: &str) -> Option<String> {
+pub(crate) fn content_type_param(content_type: &str, name: &str) -> Option<String> {
     content_type.split(';').skip(1).find_map(|param| {
         let (key, value) = param.split_once('=')?;
         key.trim()
@@ -705,7 +705,7 @@ fn strip_line_ending(bytes: &[u8]) -> &[u8] {
 }
 
 /// RFC 1847/3156/8551 signatures are computed over CRLF line endings.
-fn canonicalize_crlf(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn canonicalize_crlf(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len() + bytes.len() / 32);
     let mut previous = 0u8;
     for &byte in bytes {
@@ -718,7 +718,7 @@ fn canonicalize_crlf(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn decode_base64(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn decode_base64(bytes: &[u8]) -> Option<Vec<u8>> {
     use base64::Engine;
     let compact: Vec<u8> = bytes
         .iter()

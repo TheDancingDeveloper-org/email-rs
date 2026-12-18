@@ -92,6 +92,7 @@ pub(crate) fn full_message(
         attachments: Vec::new(),
         authentication_results: Default::default(),
         signature: Default::default(),
+        encryption: Default::default(),
         from_reply_to_domain_mismatch: false,
         display_name_spoofing: false,
         list_unsubscribe: None,
@@ -896,6 +897,117 @@ fn signature_badge_reads_selected_message() {
     let badge = selected_signature_badge(&state).unwrap();
     assert_eq!(badge.tone, SignatureBadgeTone::Trusted);
     assert_eq!(badge.detail, None);
+}
+
+#[test]
+fn encryption_badge_states() {
+    assert_eq!(encryption_badge(&MessageEncryption::default()), None);
+    let badge = |status, detail: Option<&str>| {
+        encryption_badge(&MessageEncryption {
+            status,
+            protocol: Some(SignatureProtocol::Smime),
+            key_id: Some("0A".to_string()),
+            detail: detail.map(str::to_string),
+        })
+        .unwrap()
+    };
+    let decrypted = badge(EncryptionStatus::Decrypted, Some("ignored"));
+    assert_eq!(decrypted.tone, SignatureBadgeTone::Trusted);
+    assert_eq!(decrypted.title, "Decrypted S/MIME message");
+    assert_eq!(decrypted.detail.as_deref(), Some("key 0A"));
+
+    let missing = badge(EncryptionStatus::MissingKey, Some("no key"));
+    assert_eq!(missing.tone, SignatureBadgeTone::Warning);
+    assert!(missing.title.contains("no private key"));
+    assert_eq!(missing.detail.as_deref(), Some("key 0A · no key"));
+
+    let error = badge(EncryptionStatus::Error, Some("corrupted"));
+    assert_eq!(error.tone, SignatureBadgeTone::Danger);
+    assert_eq!(
+        error.title,
+        "S/MIME encrypted message could not be decrypted"
+    );
+}
+
+#[test]
+fn encryption_badge_reads_selected_message() {
+    let mut state = NativeAppState::default();
+    assert_eq!(selected_encryption_badge(&state), None);
+    let mut message = full_message("message", "inbox", true, false);
+    state.selected_full_message = Some(message.clone());
+    assert_eq!(selected_encryption_badge(&state), None);
+    message.encryption.status = EncryptionStatus::Decrypted;
+    message.encryption.protocol = Some(SignatureProtocol::Openpgp);
+    state.selected_full_message = Some(message);
+    let badge = selected_encryption_badge(&state).unwrap();
+    assert_eq!(badge.title, "Decrypted OpenPGP message");
+}
+
+fn crypto_key(kind: CryptoKeyKind, protocol: SignatureProtocol) -> CryptoKey {
+    CryptoKey {
+        id: "k1".to_string(),
+        protocol,
+        kind,
+        email: "alice@example.com".to_string(),
+        name: Some("Alice".to_string()),
+        fingerprint: "ABCD".to_string(),
+        has_private_key: matches!(
+            kind,
+            CryptoKeyKind::OpenpgpSecret | CryptoKeyKind::SmimeCertificateWithKey
+        ),
+        account_id: None,
+        created_at: "2026-12-18".to_string(),
+    }
+}
+
+#[test]
+fn crypto_key_summary_names_kind_and_id() {
+    let (title, detail) = crypto_key_summary(&crypto_key(
+        CryptoKeyKind::OpenpgpSecret,
+        SignatureProtocol::Openpgp,
+    ));
+    assert_eq!(title, "Alice <alice@example.com>");
+    assert_eq!(detail, "OpenPGP secret key · fingerprint ABCD");
+    let mut cert = crypto_key(CryptoKeyKind::SmimeCertificate, SignatureProtocol::Smime);
+    cert.name = None;
+    let (title, detail) = crypto_key_summary(&cert);
+    assert_eq!(title, "alice@example.com");
+    assert_eq!(detail, "S/MIME certificate · serial ABCD");
+}
+
+#[test]
+fn import_crypto_key_request_validates_and_reads_files() {
+    assert!(build_import_crypto_key_request(SignatureProtocol::Openpgp, "  ", "").is_err());
+    let pgp = build_import_crypto_key_request(
+        SignatureProtocol::Openpgp,
+        "-----BEGIN PGP PUBLIC KEY BLOCK-----\nx\n",
+        "ignored for OpenPGP",
+    )
+    .unwrap();
+    assert_eq!(pgp.private_key, None);
+    assert!(pgp.data.starts_with("-----BEGIN PGP"));
+
+    let directory = tempfile::tempdir().unwrap();
+    let cert_path = directory.path().join("cert.pem");
+    std::fs::write(&cert_path, "-----BEGIN CERTIFICATE-----\nabc\n").unwrap();
+    let key_path = directory.path().join("key.der");
+    std::fs::write(&key_path, [0x30u8, 0x82, 0xff, 0x00]).unwrap();
+    let smime = build_import_crypto_key_request(
+        SignatureProtocol::Smime,
+        cert_path.to_str().unwrap(),
+        key_path.to_str().unwrap(),
+    )
+    .unwrap();
+    assert!(smime.data.starts_with("-----BEGIN CERTIFICATE"));
+    // Binary files are sent base64-encoded.
+    assert_eq!(smime.private_key.as_deref(), Some("MIL/AA=="));
+    let no_key = build_import_crypto_key_request(
+        SignatureProtocol::Smime,
+        "-----BEGIN CERTIFICATE-----",
+        "",
+    )
+    .unwrap();
+    assert_eq!(no_key.private_key, None);
 }
 
 #[test]

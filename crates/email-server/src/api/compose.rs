@@ -24,7 +24,11 @@ pub async fn send_message(
 pub(crate) async fn build_outbound(
     state: &AppState,
     req: &SendRequest,
-) -> Result<(SmtpConfig, OutboundMessage)> {
+) -> Result<(
+    SmtpConfig,
+    OutboundMessage,
+    Option<crate::crypto::Protection>,
+)> {
     let max_attachment_bytes = std::env::var("EMAIL_RS_MAX_OUTBOUND_ATTACHMENT_BYTES")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
@@ -111,7 +115,30 @@ pub(crate) async fn build_outbound(
         in_reply_to: req.in_reply_to.clone(),
         attachments,
     };
-    Ok((config, msg))
+    let protection = resolve_protection(&state.pool, req, &msg.from).await?;
+    Ok((config, msg, protection))
+}
+
+/// Keys for the signing/encryption `req` asks for, or `None` when it asks for
+/// neither. Fails when a needed key is missing.
+pub(crate) async fn resolve_protection(
+    pool: &sqlx::SqlitePool,
+    req: &SendRequest,
+    from: &str,
+) -> Result<Option<crate::crypto::Protection>> {
+    let Some(options) = crate::crypto::OutgoingOptions::from_request(req)? else {
+        return Ok(None);
+    };
+    let recipients: Vec<String> = req
+        .to
+        .iter()
+        .chain(&req.cc)
+        .chain(&req.bcc)
+        .cloned()
+        .collect();
+    Ok(Some(
+        crate::crypto::resolve_keys(pool, options, from, &recipients).await?,
+    ))
 }
 
 fn decode_attachments(

@@ -688,6 +688,196 @@ pub(crate) fn start_settings_webhook_toggle(
     );
 }
 
+pub(crate) fn select_settings_crypto_keys(
+    state_entity: &Entity<NativeAppState>,
+    modal_entity: &Entity<SettingsModal>,
+    app_cx: &mut App,
+) {
+    modal_entity.update(app_cx, |modal, cx| {
+        modal.select_crypto_keys(cx);
+    });
+    run_settings_crypto_keys_task(state_entity, modal_entity, None, None, false, app_cx);
+}
+
+/// Text from a key input: pasted text, or the contents of the file when the
+/// input is a single line naming an existing file.
+pub(crate) fn crypto_key_input_text(input: &str) -> std::result::Result<String, String> {
+    let trimmed = input.trim();
+    if !trimmed.is_empty() && !trimmed.contains('\n') && !trimmed.starts_with("-----") {
+        let path = std::path::Path::new(trimmed);
+        if path.is_file() {
+            let bytes = std::fs::read(path)
+                .map_err(|err| format!("could not read {}: {err}", path.display()))?;
+            return Ok(match String::from_utf8(bytes) {
+                Ok(text) => text,
+                // Binary (DER / .gpg) files go over as base64.
+                Err(err) => {
+                    use base64::Engine as _;
+                    base64::engine::general_purpose::STANDARD.encode(err.into_bytes())
+                }
+            });
+        }
+    }
+    Ok(trimmed.to_string())
+}
+
+pub(crate) fn build_import_crypto_key_request(
+    protocol: SignatureProtocol,
+    data: &str,
+    private_key: &str,
+) -> std::result::Result<ImportCryptoKey, String> {
+    let data = crypto_key_input_text(data)?;
+    if data.is_empty() {
+        return Err("Paste a key or certificate to import".to_string());
+    }
+    let private_key = match protocol {
+        SignatureProtocol::Smime => {
+            let text = crypto_key_input_text(private_key)?;
+            (!text.is_empty()).then_some(text)
+        }
+        SignatureProtocol::Openpgp => None,
+    };
+    Ok(ImportCryptoKey {
+        protocol,
+        data,
+        private_key,
+        email: None,
+        account_id: None,
+    })
+}
+
+pub(crate) fn start_settings_crypto_key_import(
+    state_entity: &Entity<NativeAppState>,
+    modal_entity: &Entity<SettingsModal>,
+    app_cx: &mut App,
+) {
+    let (protocol, data, private_key) = {
+        let modal = modal_entity.read(app_cx);
+        (
+            modal.crypto_key_protocol,
+            modal.crypto_key_data_input.read(app_cx).text().to_string(),
+            modal
+                .crypto_private_key_input
+                .read(app_cx)
+                .text()
+                .to_string(),
+        )
+    };
+    let request = match build_import_crypto_key_request(protocol, &data, &private_key) {
+        Ok(request) => request,
+        Err(message) => {
+            modal_entity.update(app_cx, |modal, cx| {
+                modal.status = Some((message, false));
+                cx.notify();
+            });
+            return;
+        }
+    };
+    modal_entity.update(app_cx, |modal, cx| {
+        modal.importing_crypto_key = true;
+        modal.status = None;
+        cx.notify();
+    });
+    run_settings_crypto_keys_task(
+        state_entity,
+        modal_entity,
+        Some(SettingsCryptoKeyMutation::Import(request)),
+        Some("Key imported"),
+        true,
+        app_cx,
+    );
+}
+
+pub(crate) fn start_settings_crypto_key_delete(
+    state_entity: &Entity<NativeAppState>,
+    modal_entity: &Entity<SettingsModal>,
+    key_id: String,
+    app_cx: &mut App,
+) {
+    modal_entity.update(app_cx, |modal, cx| {
+        modal.crypto_key_busy_ids.insert(key_id.clone());
+        modal.status = None;
+        cx.notify();
+    });
+    run_settings_crypto_keys_task(
+        state_entity,
+        modal_entity,
+        Some(SettingsCryptoKeyMutation::Delete { key_id }),
+        Some("Key deleted"),
+        false,
+        app_cx,
+    );
+}
+
+/// Apply `mutation` (if any), then reload the key list into the modal.
+fn run_settings_crypto_keys_task(
+    state_entity: &Entity<NativeAppState>,
+    modal_entity: &Entity<SettingsModal>,
+    mutation: Option<SettingsCryptoKeyMutation>,
+    success_message: Option<&'static str>,
+    clear_new: bool,
+    app_cx: &mut App,
+) {
+    let base_url = state_entity.read(app_cx).api_base_url.clone();
+    let task = app_cx
+        .background_executor()
+        .spawn(async move { mutate_settings_crypto_keys(base_url, mutation) });
+    let state_entity = state_entity.clone();
+    let modal_entity = modal_entity.clone();
+    app_cx
+        .spawn(move |async_cx: &mut gpui::AsyncApp| {
+            let mut async_cx = async_cx.clone();
+            async move {
+                let result = task.await;
+                let error_message = result.as_ref().err().map(|err| format!("{err:#}"));
+                modal_entity.update(&mut async_cx, |modal, cx| match result {
+                    Ok(keys) => modal.apply_crypto_keys(
+                        keys,
+                        success_message.map(|message| (message.to_string(), true)),
+                        clear_new,
+                        cx,
+                    ),
+                    Err(err) => modal.fail_crypto_keys(format!("{err:#}"), cx),
+                });
+                if let Some(message) = error_message {
+                    state_entity.update(&mut async_cx, |state, cx| {
+                        state.last_error = Some(message);
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+}
+
+pub(crate) fn mutate_settings_crypto_keys(
+    base_url: String,
+    mutation: Option<SettingsCryptoKeyMutation>,
+) -> Result<Vec<CryptoKey>> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    rt.block_on(async move {
+        let client = EmailClient::new(&base_url)?;
+        match mutation {
+            Some(SettingsCryptoKeyMutation::Import(request)) => {
+                client
+                    .import_crypto_key(&request)
+                    .await
+                    .context("import key")?;
+            }
+            Some(SettingsCryptoKeyMutation::Delete { key_id }) => {
+                client
+                    .delete_crypto_key(&key_id)
+                    .await
+                    .context("delete key")?;
+            }
+            None => {}
+        }
+        client.list_crypto_keys().await.context("list keys")
+    })
+}
+
 pub(crate) fn start_settings_webhook_delete(
     state_entity: &Entity<NativeAppState>,
     modal_entity: &Entity<SettingsModal>,
