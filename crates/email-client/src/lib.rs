@@ -3,12 +3,12 @@ use email_types::{
     Account, AccountSettings, ActionInput, AddLinkBody, AddLinkResponse, AuthClientKind,
     AuthCredentials, AuthIdentity, AuthSession, AuthorizeResponse, BulkRequest, BulkResponse,
     CalendarEvent, CancelOutboxResponse, ConditionField, ConditionGroup, Contact, CreateAccount,
-    CreateFolder, CreateIdentity, CreateLabelBody, CreateWebhook, DraftRequest, DraftResponse,
-    EventLink, Folder, FullMessage, Identity, Label, MatchMode, Message, MessageAttachment,
-    MoveMessageRequest, MoveMessageResponse, OutboxItem, PatchFolder, PatchMessageRequest,
-    RenameFolder, RuleDto, SearchResponse, SendRequest, SendResponse, SnoozeRequest,
-    StatusResponse, SuggestResponse, SyncEvent, UpdateAccount, UpdateLabelBody, UpdateWebhook,
-    VacationSettings, VacationStatus,
+    CreateFolder, CreateIdentity, CreateLabelBody, CreateWebhook, CryptoKey, DraftRequest,
+    DraftResponse, EventLink, Folder, FullMessage, Identity, ImportCryptoKey, Label, MatchMode,
+    Message, MessageAttachment, MoveMessageRequest, MoveMessageResponse, OutboxItem, PatchFolder,
+    PatchMessageRequest, RenameFolder, RuleDto, SearchResponse, SendRequest, SendResponse,
+    SnoozeRequest, StatusResponse, SuggestResponse, SyncEvent, UpdateAccount, UpdateLabelBody,
+    UpdateWebhook, VacationSettings, VacationStatus,
 };
 use reqwest::{Method, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -647,6 +647,25 @@ impl EmailClient {
         Ok(())
     }
 
+    /// Lists stored OpenPGP keys and S/MIME certificates. Private key
+    /// material is never returned.
+    pub async fn list_crypto_keys(&self) -> Result<Vec<CryptoKey>> {
+        self.request(Method::GET, "crypto/keys").await
+    }
+
+    /// Imports an OpenPGP key or S/MIME certificate (with optional private
+    /// key, which the server encrypts at rest).
+    pub async fn import_crypto_key(&self, body: &ImportCryptoKey) -> Result<CryptoKey> {
+        self.json(Method::POST, "crypto/keys", body).await
+    }
+
+    pub async fn delete_crypto_key(&self, id: &str) -> Result<()> {
+        let _: serde_json::Value = self
+            .request(Method::DELETE, &format!("crypto/keys/{id}"))
+            .await?;
+        Ok(())
+    }
+
     pub async fn send_message(&self, body: &SendRequest) -> Result<SendResponse> {
         self.json(Method::POST, "messages", body).await
     }
@@ -1137,6 +1156,93 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn crypto_key_routes_and_send_carries_crypto_flags() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let key = "{\"id\":\"k1\",\"protocol\":\"openpgp\",\"kind\":\"openpgp_secret\",\"email\":\"me@example.com\",\"fingerprint\":\"ABCD\",\"hasPrivateKey\":true,\"createdAt\":\"2026-01-01\"}";
+        let listed = format!("[{key}]");
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for body in [
+                listed.as_str(),
+                key,
+                "{\"status\":\"deleted\"}",
+                "{\"status\":\"queued\"}",
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap();
+                requests.push(String::from_utf8_lossy(&buf[..n]).to_string());
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+            requests
+        });
+        let client = EmailClient::new(&base).unwrap();
+        let keys = client.list_crypto_keys().await.unwrap();
+        assert!(keys[0].has_private_key);
+        let imported = client
+            .import_crypto_key(&ImportCryptoKey {
+                protocol: email_types::SignatureProtocol::Openpgp,
+                data: "-----BEGIN PGP PUBLIC KEY BLOCK-----".into(),
+                private_key: None,
+                email: None,
+                account_id: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(imported.id, "k1");
+        client.delete_crypto_key("k1").await.unwrap();
+        client
+            .send_message(&SendRequest {
+                account_id: "a1".into(),
+                to: vec!["to@example.com".into()],
+                cc: vec![],
+                bcc: vec![],
+                subject: "hi".into(),
+                text_body: Some("body".into()),
+                html_body: None,
+                in_reply_to: None,
+                attachments: vec![],
+                send_at: None,
+                send_delay_seconds: None,
+                identity_id: None,
+                sign: true,
+                encrypt: true,
+                crypto_protocol: Some(email_types::SignatureProtocol::Smime),
+            })
+            .await
+            .unwrap();
+        let requests = server.join().unwrap();
+        assert!(
+            requests[0].starts_with("GET /api/v1/crypto/keys "),
+            "{}",
+            requests[0]
+        );
+        assert!(
+            requests[1].starts_with("POST /api/v1/crypto/keys "),
+            "{}",
+            requests[1]
+        );
+        assert!(
+            requests[2].starts_with("DELETE /api/v1/crypto/keys/k1 "),
+            "{}",
+            requests[2]
+        );
+        assert!(requests[3].contains("\"sign\":true"), "{}", requests[3]);
+        assert!(requests[3].contains("\"encrypt\":true"), "{}", requests[3]);
+        assert!(
+            requests[3].contains("\"cryptoProtocol\":\"smime\""),
+            "{}",
+            requests[3]
+        );
+    }
+
+    #[tokio::test]
     async fn identities_use_the_account_routes_and_send_carries_identity_id() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1193,6 +1299,9 @@ mod tests {
                 send_at: None,
                 send_delay_seconds: None,
                 identity_id: Some("i1".into()),
+                sign: false,
+                encrypt: false,
+                crypto_protocol: None,
             })
             .await
             .unwrap();

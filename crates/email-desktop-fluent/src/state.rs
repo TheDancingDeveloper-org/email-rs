@@ -174,6 +174,12 @@ pub(crate) struct ComposeState {
     pub(crate) identities: Vec<Identity>,
     /// Chosen From identity; `None` sends From the account's default.
     pub(crate) identity_id: Option<String>,
+    /// Sign the message with the sender's stored key.
+    pub(crate) crypto_sign: bool,
+    /// Encrypt the message to the recipients' stored keys.
+    pub(crate) crypto_encrypt: bool,
+    /// Scheme for signing/encryption; `None` means OpenPGP.
+    pub(crate) crypto_protocol: Option<SignatureProtocol>,
     pub(crate) show_cc: bool,
     pub(crate) show_bcc: bool,
     pub(crate) recipient_suggestions_query: Option<String>,

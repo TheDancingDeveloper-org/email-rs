@@ -50,6 +50,13 @@ pub(crate) async fn enqueue_at(
         crate::api::identities::resolve_from(pool, &req.account_id, req.identity_id.as_deref())
             .await?;
     }
+    // Likewise refuse a sign/encrypt request whose keys are missing.
+    if req.sign || req.encrypt {
+        let from =
+            crate::api::identities::resolve_from(pool, &req.account_id, req.identity_id.as_deref())
+                .await?;
+        crate::api::compose::resolve_protection(pool, &req, &from).await?;
+    }
     let id = Uuid::new_v4().to_string();
     let payload = serde_json::to_string(&req).map_err(|e| AppError::Internal(e.into()))?;
     let scheduled_at = scheduled.to_rfc3339();
@@ -127,6 +134,9 @@ mod tests {
             send_at,
             send_delay_seconds: delay,
             identity_id: None,
+            sign: false,
+            encrypt: false,
+            crypto_protocol: None,
         }
     }
 

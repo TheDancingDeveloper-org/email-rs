@@ -165,6 +165,7 @@ pub(crate) fn compose_placeholder(
                 .when(compose.identities.len() > 1, |fields| {
                     fields.child(compose_identity_row(state_entity, compose, cx))
                 })
+                .child(compose_security_row(state_entity, compose, cx))
                 .child(
                     div()
                         .flex()
@@ -373,6 +374,80 @@ pub(crate) fn compose_identity_row(
         .gap(px(8.0))
         .child(compose_field_label("From", cx))
         .child(choices)
+}
+
+/// Sign / Encrypt toggles and the OpenPGP / S/MIME choice.
+pub(crate) fn compose_security_row(
+    state_entity: &Entity<NativeAppState>,
+    compose: &ComposeState,
+    cx: &mut Context<ReadingPanePlaceholder>,
+) -> gpui::Div {
+    let toggle =
+        |id: &'static str, label: &'static str, on: bool, change: fn(&mut ComposeState)| {
+            Button::new(id)
+                .label(label)
+                .appearance(if on {
+                    ButtonAppearance::Accent
+                } else {
+                    ButtonAppearance::Subtle
+                })
+                .size(ButtonSize::Compact)
+                .disabled(compose.sending)
+                .on_click({
+                    let state_entity = state_entity.clone();
+                    move |_, _, app_cx| update_compose_crypto(&state_entity, app_cx, change)
+                })
+        };
+    let protocol = compose_crypto_protocol(compose);
+    let protocol_button = |id: &'static str, label: &'static str, choice: SignatureProtocol| {
+        Button::new(id)
+            .label(label)
+            .appearance(if protocol == choice {
+                ButtonAppearance::Neutral
+            } else {
+                ButtonAppearance::Subtle
+            })
+            .size(ButtonSize::Compact)
+            .disabled(compose.sending)
+            .on_click({
+                let state_entity = state_entity.clone();
+                move |_, _, app_cx| {
+                    update_compose_crypto(&state_entity, app_cx, |compose| {
+                        set_compose_crypto_protocol(compose, choice)
+                    })
+                }
+            })
+    };
+    let active = compose.crypto_sign || compose.crypto_encrypt;
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(compose_field_label("Security", cx))
+        .child(toggle(
+            "compose-crypto-sign",
+            "Sign",
+            compose.crypto_sign,
+            toggle_compose_sign,
+        ))
+        .child(toggle(
+            "compose-crypto-encrypt",
+            "Encrypt",
+            compose.crypto_encrypt,
+            toggle_compose_encrypt,
+        ))
+        .when(active, |row| {
+            row.child(protocol_button(
+                "compose-crypto-openpgp",
+                "OpenPGP",
+                SignatureProtocol::Openpgp,
+            ))
+            .child(protocol_button(
+                "compose-crypto-smime",
+                "S/MIME",
+                SignatureProtocol::Smime,
+            ))
+        })
 }
 
 pub(crate) fn compose_mode_label(mode: &str) -> &'static str {

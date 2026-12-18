@@ -371,6 +371,98 @@ pub struct MessageSignature {
     pub detail: Option<String>,
 }
 
+/// Outcome of decrypting an encrypted message (`multipart/encrypted` PGP/MIME
+/// or S/MIME `application/pkcs7-mime` enveloped data).
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum EncryptionStatus {
+    /// The message was not encrypted.
+    #[default]
+    Unencrypted,
+    /// The message was decrypted with a stored private key.
+    Decrypted,
+    /// No stored private key can decrypt the message.
+    MissingKey,
+    /// Decryption failed (corrupted or unsupported ciphertext, or the
+    /// original message was unavailable).
+    Error,
+}
+
+/// Decryption result for a message.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageEncryption {
+    pub status: EncryptionStatus,
+    /// `None` for unencrypted messages.
+    #[serde(default)]
+    pub protocol: Option<SignatureProtocol>,
+    /// Fingerprint or certificate serial of the key that decrypted it.
+    #[serde(default)]
+    pub key_id: Option<String>,
+    /// Human-readable reason, mainly for `missing_key` and `error`.
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+impl MessageEncryption {
+    pub fn is_encrypted(&self) -> bool {
+        self.status != EncryptionStatus::Unencrypted
+    }
+}
+
+/// Kind of material held by a stored cryptographic key entry.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CryptoKeyKind {
+    /// OpenPGP public key (certificate).
+    OpenpgpPublic,
+    /// OpenPGP secret key (the public part is derived from it).
+    OpenpgpSecret,
+    /// S/MIME X.509 certificate only.
+    SmimeCertificate,
+    /// S/MIME X.509 certificate with its PKCS#8 private key.
+    SmimeCertificateWithKey,
+}
+
+/// A stored signing/encryption key. Never carries private key material.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CryptoKey {
+    pub id: String,
+    pub protocol: SignatureProtocol,
+    pub kind: CryptoKeyKind,
+    /// Lower-case address the key or certificate belongs to.
+    pub email: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// OpenPGP fingerprint, or the S/MIME certificate serial number.
+    pub fingerprint: String,
+    pub has_private_key: bool,
+    #[serde(default)]
+    pub account_id: Option<String>,
+    pub created_at: String,
+}
+
+/// Import an OpenPGP key or S/MIME certificate (with optional private key).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportCryptoKey {
+    pub protocol: SignatureProtocol,
+    /// Armored OpenPGP public or secret key, or a PEM certificate (an S/MIME
+    /// PEM may also carry the unencrypted PKCS#8 private key).
+    pub data: String,
+    /// S/MIME unencrypted PKCS#8 private key in PEM, when not in `data`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
+    /// Override the address taken from the key's user ID or certificate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
 impl MessageSignature {
     pub fn is_signed(&self) -> bool {
         self.status != SignatureVerificationStatus::Unsigned
@@ -421,6 +513,9 @@ pub struct FullMessage {
     pub display_name_spoofing: bool,
     #[serde(default)]
     pub signature: MessageSignature,
+    /// Whether the message arrived encrypted and how decryption went.
+    #[serde(default)]
+    pub encryption: MessageEncryption,
     #[serde(default)]
     pub list_unsubscribe: Option<ListUnsubscribe>,
     #[serde(default)]
@@ -532,6 +627,16 @@ pub struct SendRequest {
     /// `"default"` sends From the account's own address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_id: Option<String>,
+    /// Sign the message with the sender's stored key (`/crypto/keys`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sign: bool,
+    /// Encrypt the message to every recipient's stored public key or
+    /// certificate (and to the sender's own, when one is stored).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub encrypt: bool,
+    /// Scheme for `sign`/`encrypt`; required when either is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crypto_protocol: Option<SignatureProtocol>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]

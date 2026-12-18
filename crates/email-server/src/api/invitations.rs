@@ -122,6 +122,9 @@ pub async fn rsvp_invitation(
         send_at: None,
         send_delay_seconds: None,
         identity_id: None,
+        sign: false,
+        encrypt: false,
+        crypto_protocol: None,
     };
     let response = outbox::enqueue(&state, request).await?;
     Ok(Json(

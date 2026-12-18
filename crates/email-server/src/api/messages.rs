@@ -844,6 +844,7 @@ fn dangerous_or_double_extension(filename: &str) -> bool {
 /// Verify a `multipart/signed` message. Unsigned messages (by their cached
 /// headers) are answered without fetching the original from the provider.
 async fn message_signature(
+    pool: &sqlx::SqlitePool,
     raw_headers: Option<&str>,
     provider: Option<&(String, u32, Arc<dyn MailProvider>)>,
 ) -> email_types::MessageSignature {
@@ -855,12 +856,85 @@ async fn message_signature(
         return crate::signature::unavailable(raw_headers, "original message is unavailable");
     };
     match provider.fetch_raw_message(folder, *uid).await {
-        Ok(raw) => crate::signature::verify_message(&raw, crate::signature::trust_store()),
+        Ok(raw) => crate::signature::verify_message(&raw, &read_trust_store(pool).await),
         Err(error) => {
             tracing::warn!("signature check could not fetch the message: {}", error);
             crate::signature::unavailable(raw_headers, "original message could not be fetched")
         }
     }
+}
+
+/// The environment trust store plus stored keys; falls back to the
+/// environment store alone if the key store cannot be read.
+async fn read_trust_store(pool: &sqlx::SqlitePool) -> crate::signature::TrustStore {
+    match crate::crypto_keys::trust_store(pool).await {
+        Ok(store) => store,
+        Err(error) => {
+            tracing::warn!("could not load stored keys for verification: {}", error);
+            crate::signature::trust_store().clone()
+        }
+    }
+}
+
+/// Body of a decrypted message, kept in memory only.
+struct DecryptedBody {
+    text_body: Option<String>,
+    html_body: Option<String>,
+    clean: crate::clean::CleanBody,
+}
+
+/// Fetch, decrypt and verify an encrypted message for display.
+async fn decrypt_for_read(
+    pool: &sqlx::SqlitePool,
+    raw_headers: &str,
+    subject: Option<&str>,
+    provider: Option<&(String, u32, Arc<dyn MailProvider>)>,
+) -> (
+    email_types::MessageSignature,
+    email_types::MessageEncryption,
+    Option<DecryptedBody>,
+) {
+    let unavailable = |reason: &str| {
+        (
+            email_types::MessageSignature::default(),
+            crate::crypto::unavailable(raw_headers, reason),
+            None,
+        )
+    };
+    let Some((folder, uid, provider)) = provider else {
+        return unavailable("original message is unavailable");
+    };
+    let raw = match provider.fetch_raw_message(folder, *uid).await {
+        Ok(raw) => raw,
+        Err(error) => {
+            tracing::warn!("decryption could not fetch the message: {}", error);
+            return unavailable("original message could not be fetched");
+        }
+    };
+    let keys = match crate::crypto::DecryptionKeys::load(pool).await {
+        Ok(keys) => keys,
+        Err(error) => {
+            tracing::warn!("could not load decryption keys: {}", error);
+            return unavailable("stored keys could not be loaded");
+        }
+    };
+    let trust = read_trust_store(pool).await;
+    let decrypted = crate::crypto::decrypt_message(&raw, &keys, &trust);
+    let signature = crate::crypto::inner_signature(&decrypted, &trust);
+    let body = decrypted.entity.as_deref().and_then(|entity| {
+        let parsed = crate::providers::parse_message_body(*uid, entity).ok()?;
+        let clean = crate::clean::clean(
+            parsed.text_body.as_deref(),
+            parsed.html_body.as_deref(),
+            subject,
+        );
+        Some(DecryptedBody {
+            text_body: parsed.text_body,
+            html_body: parsed.html_body,
+            clean,
+        })
+    });
+    (signature, decrypted.encryption, body)
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -1418,7 +1492,25 @@ pub async fn get_message(
     let attachments = load_message_attachments(&state.pool, &message_id).await?;
     let body_headers = body.as_ref().and_then(|body| body.raw_headers.clone());
     let trust_signals = message_trust_signals(body_headers.as_deref(), msg.from_email.as_deref());
-    let signature = message_signature(body_headers.as_deref(), provider.as_ref()).await;
+    let encrypted = body_headers
+        .as_deref()
+        .is_some_and(crate::crypto::headers_declare_encrypted);
+    let (signature, encryption, decrypted_body) = if encrypted {
+        let (signature, encryption, decrypted) = decrypt_for_read(
+            &state.pool,
+            body_headers.as_deref().unwrap_or_default(),
+            msg.subject.as_deref(),
+            provider.as_ref(),
+        )
+        .await;
+        (signature, encryption, decrypted)
+    } else {
+        (
+            message_signature(&state.pool, body_headers.as_deref(), provider.as_ref()).await,
+            email_types::MessageEncryption::default(),
+            None,
+        )
+    };
 
     let result = serde_json::json!({
         "id": msg.id,
@@ -1439,18 +1531,30 @@ pub async fn get_message(
         "isDraft": msg.is_draft,
         "hasAttachments": msg.has_attachments,
         "preview": msg.preview,
-        "body": body.map(|b| serde_json::json!({
-            "htmlBody": b.html_body.as_deref().map(crate::sanitize::sanitize_html),
-            "textBody": b.text_body,
-            "rawHeaders": b.raw_headers,
-            "cleanBody": b.clean_body,
-            "quotedHistory": b.quoted_history,
-            "signatureStripped": b.signature_stripped,
-        })),
+        "body": body.map(|b| match decrypted_body {
+            // Decrypted content is only returned, never cached.
+            Some(decrypted) => serde_json::json!({
+                "htmlBody": decrypted.html_body.as_deref().map(crate::sanitize::sanitize_html),
+                "textBody": decrypted.text_body,
+                "rawHeaders": b.raw_headers,
+                "cleanBody": decrypted.clean.body,
+                "quotedHistory": decrypted.clean.quoted_history,
+                "signatureStripped": decrypted.clean.signature_stripped,
+            }),
+            None => serde_json::json!({
+                "htmlBody": b.html_body.as_deref().map(crate::sanitize::sanitize_html),
+                "textBody": b.text_body,
+                "rawHeaders": b.raw_headers,
+                "cleanBody": b.clean_body,
+                "quotedHistory": b.quoted_history,
+                "signatureStripped": b.signature_stripped,
+            }),
+        }),
         "authenticationResults": trust_signals.authentication_results,
         "fromReplyToDomainMismatch": trust_signals.from_reply_to_domain_mismatch,
         "displayNameSpoofing": trust_signals.display_name_spoofing,
         "signature": signature,
+        "encryption": encryption,
         "listUnsubscribe": body_headers
             .as_deref()
             .and_then(super::unsubscribe::parse_list_unsubscribe),

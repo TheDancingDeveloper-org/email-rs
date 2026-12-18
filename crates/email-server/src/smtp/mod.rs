@@ -181,9 +181,17 @@ pub(crate) fn build_message(msg: &OutboundMessage) -> Result<Message> {
     }
 }
 
-pub async fn send_message(config: &SmtpConfig, msg: OutboundMessage) -> Result<Vec<u8>> {
+pub async fn send_message(
+    config: &SmtpConfig,
+    msg: OutboundMessage,
+    protection: Option<&crate::crypto::Protection>,
+) -> Result<Vec<u8>> {
     let email = build_message(&msg)?;
-    let raw_message = email.formatted();
+    let raw_message = match protection {
+        Some(protection) => crate::crypto::protect(&email.formatted(), protection)?,
+        None => email.formatted(),
+    };
+    let envelope = email.envelope().clone();
 
     let creds = Credentials::new(config.username.clone(), config.password.clone());
     let mechanisms = if config.xoauth2 {
@@ -207,8 +215,9 @@ pub async fn send_message(config: &SmtpConfig, msg: OutboundMessage) -> Result<V
             .build(),
     };
 
+    // Send the exact bytes (signed/encrypted MIME must not be re-encoded).
     transport
-        .send(email)
+        .send_raw(&envelope, &raw_message)
         .await
         .map_err(|e| AppError::Smtp(e.to_string()))?;
 

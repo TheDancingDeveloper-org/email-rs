@@ -14,6 +14,7 @@ pub mod auth;
 pub mod calendar;
 pub mod compose;
 pub mod contacts;
+pub mod crypto_keys;
 pub mod discovery;
 pub mod events;
 pub mod folders;
@@ -46,6 +47,9 @@ pub const PRIVILEGED_ROUTE_INVENTORY: &[(&str, &str)] = &[
     ("POST", "/accounts/{id}/identities"),
     ("DELETE", "/accounts/{id}/identities/{identity_id}"),
     ("PATCH", "/accounts/{id}/identities/{identity_id}"),
+    ("GET", "/crypto/keys"),
+    ("POST", "/crypto/keys"),
+    ("DELETE", "/crypto/keys/{id}"),
     ("GET", "/accounts/{id}/folders"),
     ("POST", "/accounts/{id}/folders"),
     ("PATCH", "/folders/{id}"),
@@ -191,6 +195,14 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/accounts/{id}/identities/{identity_id}",
             axum::routing::delete(identities::delete_identity).patch(identities::update_identity),
+        )
+        .route(
+            "/crypto/keys",
+            get(crypto_keys::list_keys).post(crypto_keys::import_key),
+        )
+        .route(
+            "/crypto/keys/{id}",
+            axum::routing::delete(crypto_keys::delete_key),
         )
         .route(
             "/accounts/{id}/folders",

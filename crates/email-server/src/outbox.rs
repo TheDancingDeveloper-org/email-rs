@@ -32,7 +32,7 @@ async fn process_due(pool: &SqlitePool) {
         let result = async {
             let req: SendRequest = serde_json::from_str(&payload)
                 .map_err(|e| crate::error::AppError::Internal(e.into()))?;
-            let (config, message) = crate::api::compose::build_outbound(
+            let (config, message, protection) = crate::api::compose::build_outbound(
                 &crate::state::AppState::new(pool.clone(), false),
                 &req,
             )
@@ -41,7 +41,7 @@ async fn process_due(pool: &SqlitePool) {
                 .message_id
                 .clone()
                 .expect("outbound message id is set");
-            let raw_message = crate::smtp::send_message(&config, message).await?;
+            let raw_message = crate::smtp::send_message(&config, message, protection.as_ref()).await?;
             let sent_folder: String = sqlx::query_scalar(
                 "SELECT full_path FROM folders WHERE account_id = ? AND special_use = 'sent' LIMIT 1",
             )

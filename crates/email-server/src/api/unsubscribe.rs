@@ -128,6 +128,9 @@ pub async fn unsubscribe_message(
         send_at: None,
         send_delay_seconds: None,
         identity_id: None,
+        sign: false,
+        encrypt: false,
+        crypto_protocol: None,
     };
     let queued = outbox::enqueue(&state, request).await?;
     Ok(Json(UnsubscribeResponse {

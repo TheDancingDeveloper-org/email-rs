@@ -348,7 +348,10 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(version, 38);
+        assert!(
+            version >= 38,
+            "contacts migration (38) applied, got {version}"
+        );
     }
 
     #[tokio::test]

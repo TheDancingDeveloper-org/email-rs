@@ -523,7 +523,42 @@ fn migrations() -> Vec<Migration> {
             name: "contacts",
             apply: in_transaction!(run_contacts_migration),
         },
+        Migration {
+            version: 39,
+            name: "crypto_keys",
+            apply: in_transaction!(run_crypto_keys_migration),
+        },
     ]
+}
+
+/// OpenPGP keys and S/MIME certificates for signing and encryption. Private
+/// key material is sealed with the credential key (`credentials::seal`).
+async fn run_crypto_keys_migration(conn: &mut SqliteConnection) -> anyhow::Result<()> {
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS crypto_keys (
+            id TEXT PRIMARY KEY,
+            account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+            protocol TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            email TEXT NOT NULL,
+            name TEXT,
+            fingerprint TEXT NOT NULL,
+            public_data TEXT NOT NULL,
+            private_data TEXT,
+            has_private_key INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )"#,
+    )
+    .execute(&mut *conn)
+    .await?;
+    for statement in [
+        "CREATE INDEX IF NOT EXISTS idx_crypto_keys_email ON crypto_keys(lower(email), protocol, has_private_key)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_crypto_keys_fingerprint ON crypto_keys(protocol, fingerprint, lower(email))",
+        "CREATE INDEX IF NOT EXISTS idx_crypto_keys_account ON crypto_keys(account_id)",
+    ] {
+        sqlx::query(statement).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// Synced address-book entries (one row per contact email address) and the

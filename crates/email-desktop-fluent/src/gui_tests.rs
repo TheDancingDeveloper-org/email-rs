@@ -163,6 +163,7 @@ fn test_full_message(id: &str) -> FullMessage {
         attachments: Vec::new(),
         authentication_results: Default::default(),
         signature: Default::default(),
+        encryption: Default::default(),
         from_reply_to_domain_mismatch: false,
         display_name_spoofing: false,
         list_unsubscribe: None,

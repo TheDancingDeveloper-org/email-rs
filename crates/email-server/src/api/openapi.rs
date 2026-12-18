@@ -12,8 +12,9 @@ use email_types::{
     AuthSession, AuthenticationResultStatus, AuthorizeResponse, BulkRequest, BulkResponse,
     CalendarEvent, CancelOutboxResponse, Contact, ContactSyncRequest, ContactSyncResult,
     CreateAccount, CreateFolder, CreateIdentity, CreateLabelBody, CreateRuleBody, CreateWebhook,
-    DraftRequest, DraftResponse, EventLink, Folder, FullMessage, Identity, Label, ListUnsubscribe,
-    Message, MessageAttachment, MessageAuthenticationResults, MessageSignature, MoveMessageRequest,
+    CryptoKey, CryptoKeyKind, DraftRequest, DraftResponse, EncryptionStatus, EventLink, Folder,
+    FullMessage, Identity, ImportCryptoKey, Label, ListUnsubscribe, Message, MessageAttachment,
+    MessageAuthenticationResults, MessageEncryption, MessageSignature, MoveMessageRequest,
     MoveMessageResponse, OutboxItem, PatchFolder, PatchMessageRequest, RenameFolder, RuleDto,
     SearchResponse, SendRequest, SendResponse, SignatureProtocol, SignatureVerificationStatus,
     SnoozeRequest, StatusResponse, SuggestResponse, UpdateAccount, UpdateIdentity, UpdateLabelBody,
@@ -253,6 +254,32 @@ fn doc_delete_identity() {}
     responses((status = 200, body = Identity), (status = 404, body = ErrorResponse))
 )]
 fn doc_update_identity() {}
+
+#[utoipa::path(
+    get,
+    path = "/crypto/keys",
+    security(("bearerAuth" = [])),
+    responses((status = 200, body = [CryptoKey]))
+)]
+fn doc_list_crypto_keys() {}
+
+#[utoipa::path(
+    post,
+    path = "/crypto/keys",
+    security(("bearerAuth" = [])),
+    request_body = ImportCryptoKey,
+    responses((status = 200, body = CryptoKey), (status = 400, body = ErrorResponse), (status = 409, body = ErrorResponse))
+)]
+fn doc_import_crypto_key() {}
+
+#[utoipa::path(
+    delete,
+    path = "/crypto/keys/{id}",
+    security(("bearerAuth" = [])),
+    params(("id" = String, Path)),
+    responses((status = 200, body = StatusResponse), (status = 404, body = ErrorResponse))
+)]
+fn doc_delete_crypto_key() {}
 
 #[utoipa::path(
     get,
@@ -806,6 +833,9 @@ fn doc_events() {}
         doc_create_identity,
         doc_delete_identity,
         doc_update_identity,
+        doc_list_crypto_keys,
+        doc_import_crypto_key,
+        doc_delete_crypto_key,
         doc_list_outbox,
         doc_cancel_outbox,
         doc_create_draft,
@@ -893,6 +923,11 @@ fn doc_events() {}
         MessageSignature,
         SignatureProtocol,
         SignatureVerificationStatus,
+        MessageEncryption,
+        EncryptionStatus,
+        CryptoKey,
+        CryptoKeyKind,
+        ImportCryptoKey,
         PatchMessageRequest,
         BulkRequest,
         BulkResponse,

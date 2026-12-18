@@ -232,6 +232,42 @@ pub(crate) fn set_compose_identity(
     });
 }
 
+/// The signing/encryption scheme chosen in compose (OpenPGP by default).
+pub(crate) fn compose_crypto_protocol(compose: &ComposeState) -> SignatureProtocol {
+    compose
+        .crypto_protocol
+        .unwrap_or(SignatureProtocol::Openpgp)
+}
+
+/// `cryptoProtocol` for the send request: set only when signing or
+/// encrypting, so plain sends stay unchanged on the wire.
+pub(crate) fn compose_request_protocol(compose: &ComposeState) -> Option<SignatureProtocol> {
+    (compose.crypto_sign || compose.crypto_encrypt).then(|| compose_crypto_protocol(compose))
+}
+
+pub(crate) fn toggle_compose_sign(compose: &mut ComposeState) {
+    compose.crypto_sign = !compose.crypto_sign;
+}
+
+pub(crate) fn toggle_compose_encrypt(compose: &mut ComposeState) {
+    compose.crypto_encrypt = !compose.crypto_encrypt;
+}
+
+pub(crate) fn set_compose_crypto_protocol(compose: &mut ComposeState, protocol: SignatureProtocol) {
+    compose.crypto_protocol = Some(protocol);
+}
+
+pub(crate) fn update_compose_crypto(
+    state_entity: &Entity<NativeAppState>,
+    app_cx: &mut App,
+    change: impl FnOnce(&mut ComposeState),
+) {
+    state_entity.update(app_cx, |state, cx| {
+        change(&mut state.compose);
+        cx.notify();
+    });
+}
+
 pub(crate) fn select_compose_identity(compose: &mut ComposeState, identity_id: &str) -> bool {
     if !compose
         .identities
@@ -1197,6 +1233,9 @@ pub(crate) fn build_quick_reply_request(
         send_at: None,
         send_delay_seconds: Some(clamp_undo_window(state.undo_window_secs).into()),
         identity_id: None,
+        sign: state.compose.crypto_sign,
+        encrypt: state.compose.crypto_encrypt,
+        crypto_protocol: compose_request_protocol(&state.compose),
     })
 }
 
@@ -1255,6 +1294,9 @@ pub(crate) fn build_compose_request(
         send_at: None,
         send_delay_seconds: Some(clamp_undo_window(state.undo_window_secs).into()),
         identity_id: selected_send_identity(&state.compose),
+        sign: state.compose.crypto_sign,
+        encrypt: state.compose.crypto_encrypt,
+        crypto_protocol: compose_request_protocol(&state.compose),
     })
 }
 
@@ -1531,6 +1573,36 @@ mod tests {
             "Body".into(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn compose_crypto_toggles_flow_into_send_request() {
+        let mut state = open_compose(vec![]);
+        let plain = built(&state);
+        assert!(!plain.sign && !plain.encrypt);
+        assert_eq!(plain.crypto_protocol, None);
+
+        toggle_compose_sign(&mut state.compose);
+        let signed = built(&state);
+        assert!(signed.sign && !signed.encrypt);
+        assert_eq!(signed.crypto_protocol, Some(SignatureProtocol::Openpgp));
+
+        toggle_compose_encrypt(&mut state.compose);
+        set_compose_crypto_protocol(&mut state.compose, SignatureProtocol::Smime);
+        let both = built(&state);
+        assert!(both.sign && both.encrypt);
+        assert_eq!(both.crypto_protocol, Some(SignatureProtocol::Smime));
+
+        toggle_compose_sign(&mut state.compose);
+        toggle_compose_encrypt(&mut state.compose);
+        let off = built(&state);
+        assert!(!off.sign && !off.encrypt);
+        // The protocol choice is remembered but not sent when unused.
+        assert_eq!(off.crypto_protocol, None);
+        assert_eq!(
+            compose_crypto_protocol(&state.compose),
+            SignatureProtocol::Smime
+        );
     }
 
     #[test]
