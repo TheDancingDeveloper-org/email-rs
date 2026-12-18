@@ -193,7 +193,7 @@ jobs:
   # skipped with a notice rather than failing the release. The leg then
   # reports success but uploads no artifact. It can't be cross-built from
   # Linux: zigbuild needs the macOS SDK, which isn't on the runners.
-  # email-desktop-fluent is built by desktop-binaries.
+  # email-desktop-fluent is built by desktop-binaries and windows-msi.
   server-binaries:
     needs: release
     permissions:
@@ -350,22 +350,15 @@ jobs:
           - os: linux
             target: x86_64-unknown-linux-gnu
             package: tar.gz
-          - os: windows
-            target: x86_64-pc-windows-msvc
-            package: zip
           - os: macos
             target: aarch64-apple-darwin
             package: tar.gz
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # One gate per target. macOS needs a macOS runner. Windows needs a
-      # Windows host: gpui_windows' build.rs compiles its HLSL shaders with
-      # fxc.exe only when the build host is Windows, and a release build
-      # embeds those blobs, so a Linux cross build (cargo-xwin or zigbuild)
-      # cannot produce a working email-desktop-fluent.exe. The estate pool
-      # has no Windows runner; the Windows MSI comes from
-      # .woodpecker/windows-release.yml until one exists (WI-5145).
+      # macOS needs a macOS runner. The Windows MSI is built by the
+      # windows-msi job on the Windows runner (gpui needs fxc.exe on a
+      # Windows host, so it cannot be cross built).
       - name: Skip targets this runner cannot build
         id: host
         shell: bash
@@ -373,9 +366,6 @@ jobs:
           if [ "${{ matrix.os }}" = macos ] && [ "$(uname -s)" != Darwin ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::notice::The estate rust-heavy pool is not macOS; the macOS desktop package is skipped."
-          elif [ "${{ matrix.os }}" = windows ] && [ "${RUNNER_OS}" != Windows ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::gpui needs fxc.exe on a Windows build host; the Windows desktop package is skipped. Use .woodpecker/windows-release.yml for the MSI."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -405,57 +395,11 @@ jobs:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
           targets: ${{ matrix.target }}
 
-      # No system zip on the shared runners; see server-binaries.
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        if: steps.host.outputs.skip != 'true' && matrix.package == 'zip'
-        with:
-          python-version: '3.12'
-
       - name: Build email-desktop-fluent
         if: steps.host.outputs.skip != 'true'
         shell: bash
         run: |
           cargo build --locked --release -p email-desktop-fluent --bin email-desktop-fluent --target "${{ matrix.target }}"
-
-      # Windows code signing. Skipped with a notice while no signing secrets
-      # are configured; REQUIRE_CODE_SIGNING=true (repository variable) turns
-      # a missing secret into a failure. Azure Trusted Signing is used when its
-      # secrets are set, otherwise a PFX certificate with signtool.
-      - name: Sign the Windows binary
-        if: steps.host.outputs.skip != 'true' && matrix.os == 'windows'
-        shell: pwsh
-        env:
-          REQUIRE_CODE_SIGNING: ${{ vars.REQUIRE_CODE_SIGNING }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          TRUSTED_SIGNING_ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
-          TRUSTED_SIGNING_ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
-          TRUSTED_SIGNING_PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}
-          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
-          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = "target\${{ matrix.target }}\release\email-desktop-fluent.exe"
-          $ts = 'http://timestamp.acs.microsoft.com'
-          if ($env:AZURE_CLIENT_SECRET -and $env:TRUSTED_SIGNING_ACCOUNT) {
-            $meta = Join-Path $env:RUNNER_TEMP 'trusted-signing.json'
-            @{ Endpoint = $env:TRUSTED_SIGNING_ENDPOINT; CodeSigningAccountName = $env:TRUSTED_SIGNING_ACCOUNT; CertificateProfileName = $env:TRUSTED_SIGNING_PROFILE } | ConvertTo-Json | Set-Content $meta
-            signtool sign /v /fd SHA256 /tr $ts /td SHA256 /dlib Azure.CodeSigning.Dlib.dll /dmdf $meta $exe
-          } elseif ($env:WINDOWS_SIGNING_PFX_BASE64) {
-            $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
-            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
-            try { signtool sign /fd SHA256 /tr $ts /td SHA256 /f $pfx /p $env:WINDOWS_SIGNING_PFX_PASSWORD $exe }
-            finally { Remove-Item $pfx -Force }
-          } elseif ($env:REQUIRE_CODE_SIGNING -eq 'true') {
-            throw 'REQUIRE_CODE_SIGNING=true but no Windows signing secrets are configured'
-          } else {
-            Write-Host '::notice::No Windows signing secrets configured; the binary is unsigned.'
-            exit 0
-          }
-          if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
-          signtool verify /pa $exe
-          if ($LASTEXITCODE -ne 0) { throw 'signtool verify failed' }
 
       # appimagetool is optional and never installed system-wide: when the
       # repository sets APPIMAGETOOL_URL and APPIMAGETOOL_SHA256, a pinned copy
@@ -526,12 +470,118 @@ jobs:
           path: release-artifacts/*
           if-no-files-found: error
 
+  # Native Windows desktop build on the estate Windows runner (desktop-tlk1gff,
+  # LocalSystem). cmd and Git Bash only: PowerShell's execution policy blocks
+  # temp .ps1 files there. Same pattern as windows-msi.yml.
+  windows-msi:
+    needs: release
+    permissions:
+      contents: read
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 120
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      REQUIRE_CODE_SIGNING: ${{ vars.REQUIRE_CODE_SIGNING }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      TRUSTED_SIGNING_ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+      TRUSTED_SIGNING_ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+      TRUSTED_SIGNING_PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+      WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+      WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Add cargo and Git Bash to PATH
+        shell: cmd
+        run: |
+          if "%CARGO_HOME%"=="" (echo CARGO_HOME is not set on this runner & exit /b 1)
+          if not exist "%CARGO_HOME%\bin\rustup.exe" (echo missing %CARGO_HOME%\bin\rustup.exe & exit /b 1)
+          echo %CARGO_HOME%\bin>>"%GITHUB_PATH%"
+          echo C:\Program Files\Git\bin>>"%GITHUB_PATH%"
+
+      - name: Install Rust toolchain
+        id: rust-toolchain
+        shell: cmd
+        run: |
+          set CHANNEL=
+          for /f "tokens=2 delims==" %%a in ('findstr /b /c:"channel" rust-toolchain.toml') do set CHANNEL=%%a
+          set CHANNEL=%CHANNEL: =%
+          set CHANNEL=%CHANNEL:"=%
+          if "%CHANNEL%"=="" (echo no channel in rust-toolchain.toml & exit /b 1)
+          echo channel=%CHANNEL%>>"%GITHUB_OUTPUT%"
+          rustup toolchain install %CHANNEL% --profile minimal --target x86_64-pc-windows-msvc || exit /b 1
+          rustc +%CHANNEL% --version
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the frontend static assets
+        shell: bash
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci
+          npx vite build --outDir ../staging/static --emptyOutDir
+
+      - name: Build email-desktop-fluent
+        shell: bash
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: '1'
+          RUSTUP_TOOLCHAIN: ${{ steps.rust-toolchain.outputs.channel }}
+        run: |
+          set -euo pipefail
+          case "$(uname -s)" in MINGW*|MSYS*) ;; *) echo "::error::expected Git Bash on the Windows runner"; exit 1 ;; esac
+          cargo build --locked --release -p email-desktop-fluent --bin email-desktop-fluent --target x86_64-pc-windows-msvc
+          cp target/x86_64-pc-windows-msvc/release/email-desktop-fluent.exe staging/email-desktop-fluent.exe
+
+      - name: Sign email-desktop-fluent.exe
+        shell: bash
+        run: bash scripts/sign-windows.sh staging/email-desktop-fluent.exe
+
+      - name: Install pinned WiX
+        shell: bash
+        run: bash scripts/install-wix.sh "$RUNNER_TEMP/wix"
+
+      - name: Build the MSI
+        shell: bash
+        run: bash scripts/package-windows-msi.sh "$TAG" staging release-artifacts
+
+      - name: Sign the MSI
+        shell: bash
+        run: bash scripts/sign-windows.sh "release-artifacts/email-desktop-fluent-${TAG}-windows-x86_64.msi"
+
+      - name: Validate the MSI and write the zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          msi="release-artifacts/email-desktop-fluent-${TAG}-windows-x86_64.msi"
+          rm -rf msi-extract
+          MSYS_NO_PATHCONV=1 msiexec /a "$(cygpath -w "$PWD/$msi")" /qn TARGETDIR="$(cygpath -w "$PWD/msi-extract")"
+          exe=$(find msi-extract -name email-desktop-fluent.exe | head -n 1)
+          [ -n "$exe" ] || { echo "email-desktop-fluent.exe not found in the MSI"; exit 1; }
+          [ "$(sha256sum staging/email-desktop-fluent.exe | cut -d' ' -f1)" = "$(sha256sum "$exe" | cut -d' ' -f1)" ] || { echo "extracted exe differs from the staged exe"; exit 1; }
+          wix msi validate -sice ICE43 -sice ICE57 "$msi"
+          # Windows bsdtar writes zip from the extension.
+          tar.exe -a -cf "release-artifacts/email-desktop-fluent-${TAG}-x86_64-pc-windows-msvc.zip" -C staging email-desktop-fluent.exe
+          ls -l release-artifacts
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-artifacts-desktop-windows
+          path: release-artifacts/*
+          if-no-files-found: error
+
   # rust-heavy builds only read the repo. Attaching release assets needs
   # contents: write, and that token stays on the publish runner.
   # This job has no checkout, so every gh call takes the repo from GH_REPO.
   attach-binaries:
-    needs: [release, server-binaries, desktop-binaries]
-    if: always() && needs.release.result == 'success' && needs.server-binaries.result == 'success' && (needs.desktop-binaries.result == 'success' || needs.desktop-binaries.result == 'skipped')
+    needs: [release, server-binaries, desktop-binaries, windows-msi]
+    if: always() && needs.release.result == 'success' && needs.server-binaries.result == 'success' && needs.windows-msi.result == 'success' && (needs.desktop-binaries.result == 'success' || needs.desktop-binaries.result == 'skipped')
     permissions:
       contents: write
       # Keyless cosign signatures for SHA256SUMS and update-manifest.json.
@@ -563,6 +613,11 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
         continue-on-error: true
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: release-artifacts
+          name: release-artifacts-desktop-windows
 
       # The manifest script lives in the repo; fetch only that file so this
       # job still has no full checkout.

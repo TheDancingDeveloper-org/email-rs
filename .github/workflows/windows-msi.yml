@@ -1,0 +1,178 @@
+# Build the native Windows desktop app and a WiX 5.0.2 MSI on the estate's
+# Windows runner (desktop-tlk1gff, LocalSystem). gpui compiles its HLSL
+# shaders with fxc.exe only on a Windows host, so this cannot be cross built.
+# The runner's PowerShell execution policy blocks temp .ps1 files, so every
+# step uses cmd or Git Bash.
+name: Windows MSI
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'MSI tag, e.g. v0.8.0 (default: v<crates/email-desktop-fluent version>)'
+        required: false
+        default: ''
+        type: string
+      release_tag:
+        description: 'Existing GitHub release tag to attach the MSI to (empty: artifact only)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-rs-windows-msi-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows-msi:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    env:
+      REQUIRE_CODE_SIGNING: ${{ vars.REQUIRE_CODE_SIGNING }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      TRUSTED_SIGNING_ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+      TRUSTED_SIGNING_ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+      TRUSTED_SIGNING_PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+      WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+      WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Add cargo and Git Bash to PATH
+        shell: cmd
+        run: |
+          if "%CARGO_HOME%"=="" (echo CARGO_HOME is not set on this runner & exit /b 1)
+          if not exist "%CARGO_HOME%\bin\rustup.exe" (echo missing %CARGO_HOME%\bin\rustup.exe & exit /b 1)
+          echo %CARGO_HOME%\bin>>"%GITHUB_PATH%"
+          echo C:\Program Files\Git\bin>>"%GITHUB_PATH%"
+
+      - name: Install Rust toolchain
+        id: rust-toolchain
+        shell: cmd
+        run: |
+          set CHANNEL=
+          for /f "tokens=2 delims==" %%a in ('findstr /b /c:"channel" rust-toolchain.toml') do set CHANNEL=%%a
+          set CHANNEL=%CHANNEL: =%
+          set CHANNEL=%CHANNEL:"=%
+          if "%CHANNEL%"=="" (echo no channel in rust-toolchain.toml & exit /b 1)
+          echo channel=%CHANNEL%>>"%GITHUB_OUTPUT%"
+          rustup toolchain install %CHANNEL% --profile minimal --target x86_64-pc-windows-msvc || exit /b 1
+          rustc +%CHANNEL% --version
+
+      - name: Resolve the MSI tag
+        id: tag
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="$INPUT_VERSION"
+          if [ -z "$tag" ]; then
+            ver=$(sed -n 's/^version *= *"\(.*\)"/\1/p' crates/email-desktop-fluent/Cargo.toml | head -n 1)
+            [ -n "$ver" ] || { echo "no version in crates/email-desktop-fluent/Cargo.toml"; exit 1; }
+            tag="v$ver"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the frontend static assets
+        shell: bash
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci
+          npx vite build --outDir ../staging/static --emptyOutDir
+
+      - name: Build email-desktop-fluent
+        shell: bash
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: '1'
+          RUSTUP_TOOLCHAIN: ${{ steps.rust-toolchain.outputs.channel }}
+        run: |
+          set -euo pipefail
+          case "$(uname -s)" in MINGW*|MSYS*) ;; *) echo "::error::expected Git Bash on the Windows runner"; exit 1 ;; esac
+          cargo build --locked --release -p email-desktop-fluent --bin email-desktop-fluent --target x86_64-pc-windows-msvc
+          cp target/x86_64-pc-windows-msvc/release/email-desktop-fluent.exe staging/email-desktop-fluent.exe
+
+      - name: Sign email-desktop-fluent.exe
+        shell: bash
+        run: bash scripts/sign-windows.sh staging/email-desktop-fluent.exe
+
+      - name: Install pinned WiX
+        shell: bash
+        run: bash scripts/install-wix.sh "$RUNNER_TEMP/wix"
+
+      - name: Build the MSI
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: bash scripts/package-windows-msi.sh "$TAG" staging msi-out
+
+      - name: Sign the MSI
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: bash scripts/sign-windows.sh "msi-out/email-desktop-fluent-${TAG}-windows-x86_64.msi"
+
+      - name: Validate the MSI
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          msi="msi-out/email-desktop-fluent-${TAG}-windows-x86_64.msi"
+          rm -rf msi-extract
+          MSYS_NO_PATHCONV=1 msiexec /a "$(cygpath -w "$PWD/$msi")" /qn TARGETDIR="$(cygpath -w "$PWD/msi-extract")"
+          exe=$(find msi-extract -name email-desktop-fluent.exe | head -n 1)
+          [ -n "$exe" ] || { echo "email-desktop-fluent.exe not found in the MSI"; exit 1; }
+          want=$(sha256sum staging/email-desktop-fluent.exe | cut -d' ' -f1)
+          got=$(sha256sum "$exe" | cut -d' ' -f1)
+          [ "$want" = "$got" ] || { echo "extracted exe SHA-256 $got != staged $want"; exit 1; }
+          # ICE43/ICE57 come from the per-machine Start menu shortcut component.
+          wix msi validate -sice ICE43 -sice ICE57 "$msi"
+          (cd msi-out && sha256sum "$(basename "$msi")" > "$(basename "$msi").sha256")
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: email-desktop-fluent-windows-msi
+          path: msi-out/
+          if-no-files-found: error
+
+  # Separate Linux job so the Windows build keeps contents: read.
+  upload-release:
+    needs: build-windows-msi
+    if: inputs.release_tag != ''
+    runs-on: [self-hosted, publish]
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: email-desktop-fluent-windows-msi
+          path: msi-out
+
+      - name: Attach the MSI to the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l msi-out
+          gh release upload "$RELEASE_TAG" msi-out/*.msi msi-out/*.sha256 --clobber
