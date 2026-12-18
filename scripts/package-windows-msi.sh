@@ -29,6 +29,17 @@ if [ "${BASH_REMATCH[1]}" -gt 255 ] || [ "${BASH_REMATCH[2]}" -gt 255 ] || [ "${
   exit 1
 fi
 
+# BUILD_NUMBER (the CI run number) becomes the 4th field, so every CI build of
+# the same tag is distinguishable. The installer ignores it when deciding on
+# an upgrade; installer.wxs sets AllowSameVersionUpgrades for that.
+if [ -n "${BUILD_NUMBER:-}" ]; then
+  if ! [[ "$BUILD_NUMBER" =~ ^[0-9]+$ ]] || [ "$BUILD_NUMBER" -gt 65535 ]; then
+    echo "BUILD_NUMBER '$BUILD_NUMBER' must be an integer 0..65535" >&2
+    exit 1
+  fi
+  version="$version.$BUILD_NUMBER"
+fi
+
 test -f "$staging/email-desktop-fluent.exe" || { echo "missing $staging/email-desktop-fluent.exe" >&2; exit 1; }
 test -d "$staging/static" || { echo "missing $staging/static" >&2; exit 1; }
 
