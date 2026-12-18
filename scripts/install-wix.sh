@@ -27,17 +27,18 @@ tool="$dest/tool"
 ext="$dest/ext"
 mkdir -p "$verified" "$tool" "$ext" "$dest/nuget-packages" "$dest/dotnet-home" "$dest/http-cache"
 
-# Keep every cache under <dest-dir>.
-export NUGET_PACKAGES="$dest/nuget-packages"
-export DOTNET_CLI_HOME="$dest/dotnet-home"
-export NUGET_HTTP_CACHE_PATH="$dest/http-cache"
-export DOTNET_NOLOGO=1
-export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
-export DOTNET_CLI_TELEMETRY_OPTOUT=1
-
 native_path() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
+
+# Keep every cache under <dest-dir>; native dotnet.exe needs Windows paths.
+NUGET_PACKAGES="$(native_path "$dest/nuget-packages")"
+DOTNET_CLI_HOME="$(native_path "$dest/dotnet-home")"
+NUGET_HTTP_CACHE_PATH="$(native_path "$dest/http-cache")"
+export NUGET_PACKAGES DOTNET_CLI_HOME NUGET_HTTP_CACHE_PATH
+export DOTNET_NOLOGO=1
+export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 fetch_verified() {
   local id="$1" sha512="$2" file actual
