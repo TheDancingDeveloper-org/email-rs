@@ -1198,6 +1198,8 @@ pub(crate) fn settings_general_body(
                         }),
                 ),
         )
+        .child(settings_section_title("About", cx))
+        .child(format!("email-rs {}", crate::build_info::summary()))
         .child(settings_section_title("Session", cx))
         .child(
             Button::new("settings-logout")

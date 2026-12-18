@@ -22,7 +22,14 @@
            Scope="perMachine">
 
     <SummaryInformation Description="email-rs self-hosted email and calendar client"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."/>
+    <!-- Windows Installer ignores the 4th version field when detecting an
+         upgrade, so CI builds of the same x.y.z only upgrade in place with
+         AllowSameVersionUpgrades. Removing the old product before the new
+         files are laid down (afterInstallInitialize) also means the exe is
+         always replaced, never skipped by file-versioning rules. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed."/>
     <MediaTemplate EmbedCab="yes"/>
 
     <!-- WixUI_Minimal: shows install progress and a finish page -->

@@ -8,6 +8,7 @@ mod attachment_transfer;
 mod attachments;
 mod auth_modal;
 mod bootstrap;
+mod build_info;
 mod calendar;
 mod calendar_actions;
 mod compose;
@@ -118,6 +119,7 @@ fn main() -> Result<()> {
     restrict_process_umask();
     let _ = dotenvy::dotenv();
     init_tracing();
+    tracing::info!("email-desktop-fluent {}", build_info::summary());
 
     let cfg = Config::from_env();
     if should_run_headless() {

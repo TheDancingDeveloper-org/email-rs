@@ -101,6 +101,8 @@ jobs:
         shell: bash
         env:
           AWS_LC_SYS_PREBUILT_NASM: '1'
+          EMAIL_RS_GIT_SHA: ${{ github.sha }}
+          EMAIL_RS_BUILD_NUMBER: ${{ github.run_number }}
           RUSTUP_TOOLCHAIN: ${{ steps.rust-toolchain.outputs.channel }}
         run: |
           set -euo pipefail
@@ -120,6 +122,7 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: bash scripts/package-windows-msi.sh "$TAG" staging msi-out
 
       - name: Sign the MSI
