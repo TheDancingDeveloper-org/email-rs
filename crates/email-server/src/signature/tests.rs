@@ -178,6 +178,37 @@ fn smime_signer(name: &str, email: &str) -> SmimeSigner {
     }
 }
 
+fn smime_ca(name: &str) -> (rcgen::Certificate, rcgen::Issuer<'static, rcgen::KeyPair>) {
+    let key_pair = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::default();
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, name);
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let cert = params.self_signed(&key_pair).unwrap();
+    (cert, rcgen::Issuer::new(params, key_pair))
+}
+
+/// A signer certificate issued by `issuer` (not self-signed).
+fn smime_signer_issued_by(
+    name: &str,
+    email: &str,
+    issuer: &rcgen::Issuer<'_, rcgen::KeyPair>,
+) -> SmimeSigner {
+    use p256::pkcs8::DecodePrivateKey;
+    let key_pair = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::default();
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, name);
+    params.subject_alt_names = vec![rcgen::SanType::Rfc822Name(email.try_into().unwrap())];
+    let cert = params.signed_by(&key_pair, issuer).unwrap();
+    SmimeSigner {
+        cert: Certificate::from_der(cert.der()).unwrap(),
+        key: p256::ecdsa::SigningKey::from_pkcs8_der(&key_pair.serialize_der()).unwrap(),
+    }
+}
+
 fn pkcs7_signature(signer: &SmimeSigner, content: &[u8]) -> Vec<u8> {
     use p256::ecdsa::signature::Signer;
     let digest = HashAlg::Sha256.digest(content);
@@ -343,4 +374,64 @@ fn unavailable_original_reports_error_with_protocol() {
     let result = unavailable(headers, "gone");
     assert_eq!(result.status, SignatureVerificationStatus::Error);
     assert_eq!(result.protocol, Some(SignatureProtocol::Smime));
+}
+
+#[test]
+fn smime_leaf_issued_by_trusted_ca_is_valid() {
+    let (ca_cert, issuer) = smime_ca("Example CA");
+    let leaf = smime_signer_issued_by("Alice Example", "alice@example.com", &issuer);
+    let mut trust = TrustStore::default();
+    assert!(trust.add_certificates(ca_cert.der()));
+    let raw = smime_message(&leaf, SIGNED_PART, SIGNED_PART);
+    let result = verify_message(&raw, &trust);
+    assert_eq!(
+        result.status,
+        SignatureVerificationStatus::Valid,
+        "{result:?}"
+    );
+}
+
+#[test]
+fn smime_leaf_issued_by_trusted_non_ca_leaf_is_unknown_key() {
+    // A trusted end-entity certificate must not vouch for other certificates.
+    let issuer_key = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::default();
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "Trusted Leaf");
+    let issuer_cert = params.self_signed(&issuer_key).unwrap();
+    let issuer = rcgen::Issuer::new(params, issuer_key);
+    let forged = smime_signer_issued_by("Mallory", "mallory@example.com", &issuer);
+    let mut trust = TrustStore::default();
+    assert!(trust.add_certificates(issuer_cert.der()));
+    let raw = smime_message(&forged, SIGNED_PART, SIGNED_PART);
+    let result = verify_message(&raw, &trust);
+    assert_eq!(
+        result.status,
+        SignatureVerificationStatus::UnknownKey,
+        "{result:?}"
+    );
+}
+
+#[test]
+fn boundary_prefix_line_does_not_split_signed_content() {
+    let key = pgp_key("Alice <alice@example.com>");
+    let content = "Content-Type: text/plain\r\n\r\n--sig-boundary-extra\r\nbody\r\n";
+    let raw = pgp_message(&key, content, content);
+    let result = verify_message(&raw, &pgp_trust(&key));
+    assert_eq!(
+        result.status,
+        SignatureVerificationStatus::Valid,
+        "{result:?}"
+    );
+}
+
+#[test]
+fn missing_closing_boundary_is_error() {
+    let key = pgp_key("Alice <alice@example.com>");
+    let raw = pgp_message(&key, SIGNED_PART, SIGNED_PART);
+    let text = String::from_utf8(raw).unwrap();
+    let truncated = text.replace("--sig-boundary--\r\n", "");
+    let result = verify_message(truncated.as_bytes(), &pgp_trust(&key));
+    assert_eq!(result.status, SignatureVerificationStatus::Error);
 }

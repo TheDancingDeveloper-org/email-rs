@@ -19,6 +19,7 @@ use pgp::composed::{Deserializable, DetachedSignature, SignedPublicKey};
 use pgp::types::KeyDetails;
 use sha2_010::Digest;
 use spki::SubjectPublicKeyInfoOwned;
+use x509_cert::ext::pkix::BasicConstraints;
 use x509_cert::Certificate;
 
 /// Environment variable naming the trust store directory.
@@ -28,6 +29,7 @@ const OID_SIGNED_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.
 const OID_MESSAGE_DIGEST: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.4");
 const OID_EMAIL_ADDRESS: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.1");
 const OID_COMMON_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.3");
+const OID_BASIC_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.19");
 const OID_SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
 const OID_SHA256: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
 const OID_SHA384: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.2");
@@ -474,6 +476,9 @@ fn certificate_trusted(cert: &Certificate, trust: &TrustStore) -> bool {
         if anchor.tbs_certificate.subject != cert.tbs_certificate.issuer {
             return false;
         }
+        if !is_ca_certificate(anchor) {
+            return false;
+        }
         let Some(hash) = HashAlg::from_signature_oid(&cert.signature_algorithm.oid) else {
             return false;
         };
@@ -491,6 +496,16 @@ fn certificate_trusted(cert: &Certificate, trust: &TrustStore) -> bool {
         )
         .is_ok()
     })
+}
+
+/// True when the certificate carries `BasicConstraints` with `cA = TRUE`.
+fn is_ca_certificate(cert: &Certificate) -> bool {
+    cert.tbs_certificate
+        .extensions
+        .iter()
+        .flatten()
+        .filter(|ext| ext.extn_id == OID_BASIC_CONSTRAINTS)
+        .any(|ext| BasicConstraints::from_der(ext.extn_value.as_bytes()).is_ok_and(|bc| bc.ca))
 }
 
 #[derive(Debug)]
@@ -650,7 +665,11 @@ fn protocol_from_content_type(content_type: &str) -> Option<SignatureProtocol> {
 fn split_signed_parts<'a>(body: &'a [u8], boundary: &str) -> Option<(&'a [u8], &'a [u8])> {
     let delimiter = format!("--{boundary}");
     let delimiter = delimiter.as_bytes();
-    let mut starts = Vec::new();
+    // RFC 2046 section 5.1.1: a delimiter line is `--boundary` followed only
+    // by optional transport padding (spaces/tabs); the closing delimiter adds
+    // a trailing `--` before the padding.
+    let is_padding = |rest: &[u8]| rest.iter().all(|&b| b == b' ' || b == b'\t');
+    let mut found: Vec<(usize, usize, bool)> = Vec::new();
     let mut line_start = 0;
     while line_start < body.len() {
         let line_end = body[line_start..]
@@ -659,16 +678,24 @@ fn split_signed_parts<'a>(body: &'a [u8], boundary: &str) -> Option<(&'a [u8], &
             .map_or(body.len(), |i| line_start + i);
         let line = &body[line_start..line_end];
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.starts_with(delimiter) {
-            starts.push((line_start, (line_end + 1).min(body.len())));
+        if let Some(rest) = line.strip_prefix(delimiter) {
+            let next = (line_end + 1).min(body.len());
+            if rest.strip_prefix(b"--").is_some_and(is_padding) {
+                found.push((line_start, next, true));
+            } else if is_padding(rest) {
+                found.push((line_start, next, false));
+            }
         }
         line_start = line_end + 1;
     }
-    let (_, first_content) = *starts.first()?;
-    let (second_line, second_content) = *starts.get(1)?;
-    let closing = starts.get(2).map_or(body.len(), |(line, _)| *line);
+    let &(_, first_content, first_closing) = found.first()?;
+    let &(second_line, second_content, second_closing) = found.get(1)?;
+    let &(closing_line, _, third_closing) = found.get(2)?;
+    if first_closing || second_closing || !third_closing {
+        return None;
+    }
     let signed = strip_line_ending(&body[first_content..second_line]);
-    let signature = strip_line_ending(&body[second_content..closing]);
+    let signature = strip_line_ending(&body[second_content..closing_line]);
     Some((signed, signature))
 }
 
