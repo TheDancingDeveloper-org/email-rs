@@ -80,7 +80,9 @@ member=wixext5/WixToolset.UI.wixext.dll
 if command -v unzip >/dev/null 2>&1; then
   unzip -o -j "$ext_pkg" "$member" -d "$ext"
 else
-  tar.exe -xf "$(native_path "$ext_pkg")" -C "$(native_path "$ext")" "$member"
+  # Windows' own tar reads zip files. Git Bash's GNU tar comes first on PATH and
+  # does not; Git for Windows 2.56 also stopped shipping unzip.
+  "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(native_path "$ext_pkg")" -C "$(native_path "$ext")" "$member"
   mv "$ext/$member" "$ext/WixToolset.UI.wixext.dll"
   rmdir "$ext/wixext5"
 fi
